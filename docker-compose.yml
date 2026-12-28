@@ -1,0 +1,19 @@
+services:
+  svsi-manager:
+    build: .
+    image: svsi-manager:latest
+    container_name: svsi-manager
+    restart: unless-stopped
+    init: true
+    network_mode: host          # needed to attach to the LAN interface
+    cap_drop: [ALL]
+    cap_add:
+      - NET_ADMIN               # create the private ipvlan interface
+      - NET_RAW                 # ARP probes and sniffing
+      - SYS_ADMIN               # create the private network namespace
+    environment:
+      TZ: Australia/Sydney
+      PORT: 8470
+      # IFACE: br0              # defaults to the interface with the default route
+    labels:
+      net.unraid.docker.webui: "http://[IP]:8470/"

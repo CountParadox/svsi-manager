@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SVSI Manager</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f5f6,#14181a);--card:light-dark(#fff,#1d2326);--line:light-dark(#d9dfe2,#323b40);
+--text:light-dark(#182024,#e6ebed);--dim:light-dark(#58666d,#98a6ad);--accent:light-dark(#00708a,#4fc3dc);--on:light-dark(#fff,#08262d);
+--ok:light-dark(#1c7c45,#62cf8f);--warn:light-dark(#8f5a00,#f0b95a);--bad:light-dark(#b3261e,#ff8f85)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,sans-serif}
+main{max-width:900px;margin:auto;padding:20px 16px 60px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:14px}
+h1{font-size:22px;margin:0;flex:1 1 200px}
+h1 small{display:block;font-size:14px;font-weight:400;color:var(--dim)}
+button,input,select{font:inherit;color:inherit}
+button{min-height:42px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer}
+button.main{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input:not([type=checkbox]),select{width:100%;min-height:42px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+details.range{margin-bottom:16px;color:var(--dim);font-size:15px}
+details.range div{display:flex;gap:8px;margin-top:8px}
+#scan{min-height:22px;color:var(--dim);font-size:14px;margin-bottom:8px}
+.unit{background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:12px;overflow:hidden}
+.head{display:grid;grid-template-columns:1fr auto;gap:2px 12px;width:100%;padding:14px 16px;border:0;border-radius:0;background:none;text-align:left}
+.head b{font-size:17px;overflow-wrap:anywhere}
+.head .ip{font-variant-numeric:tabular-nums;font-size:17px;text-align:right}
+.head span{color:var(--dim);font-size:14px}
+.head .r{text-align:right}
+.top{display:flex}
+.pick{display:grid;place-items:center;padding:0 0 0 16px;cursor:pointer}
+input[type=checkbox]{width:20px;height:20px;margin:0;accent-color:var(--accent)}
+.unit:has(.pick input:checked){border-color:var(--accent)}
+.top .head{flex:1;min-width:0}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+.tools select{width:auto}
+#bulk{background:var(--card);border:1px solid var(--accent);border-radius:12px;padding:16px;margin-bottom:16px;display:grid;gap:16px}
+#bulk h2{margin:0}
+#bulk p{margin:0;font-size:15px;color:var(--dim)}
+#bulk ul{margin:0;padding-left:20px;font-size:15px}
+.ok{color:var(--ok)!important}.warn{color:var(--warn)!important}.bad{color:var(--bad)!important}
+.job,.note{margin:0;padding:10px 16px;border-top:1px solid var(--line);font-size:15px}
+.body{border-top:1px solid var(--line);padding:16px;display:grid;gap:24px}
+h2{font-size:16px;margin:0 0 10px}
+form{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));align-items:end}
+label{display:block;font-size:14px;color:var(--dim)}
+label input,label select{margin-top:4px;color:var(--text)}
+label.chk{display:flex;gap:10px;align-items:center;min-height:42px;font-size:15px;color:var(--text)}
+label.chk input{width:20px;height:20px;margin:0;accent-color:var(--accent)}
+.full{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.msg{font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+td{padding:4px 8px 4px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere;vertical-align:top}
+td:first-child{color:var(--dim);width:45%}
+.empty{padding:36px 16px;text-align:center;color:var(--dim)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body><main>
+<header><h1>SVSI Manager<small id="sub"></small></h1><button class="main" id="go">Scan now</button></header>
+<details class="range"><summary>Sweep extra address ranges</summary>
+<p>Most units announce themselves whatever their address. If one has announcements turned off, add the range it might be in. <span id="note"></span></p>
+<div><input id="ranges" aria-label="Extra ranges" placeholder="169.254.0.0/16, 10.0.33.0/24"></div></details>
+<div id="scan" role="status"></div>
+<div class="tools" id="tools" hidden><select id="pick" aria-label="Select units">
+<option value="">Select units…</option><option value="all">All online</option><option value="encoder">Encoders</option><option value="decoder">Decoders</option>
+<option value="away">Outside this network’s range</option><option value="none">None</option></select><span id="count"></span></div>
+<section id="bulk" hidden></section>
+<div id="list"></div>
+</main>
+<script>
+const $=s=>document.querySelector(s), cards={};
+function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
+async function post(path,body){
+  const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const j=await r.json(); if(!r.ok) throw new Error(j.error); return j;
+}
+async function run(btn,msg,fn,done){
+  btn.disabled=true; msg.className='msg'; msg.textContent='Sending…';
+  try{await fn(); msg.textContent=done; msg.classList.add('ok')}catch(e){msg.textContent=e.message; msg.classList.add('bad')}
+  btn.disabled=false; refresh();
+}
+const field=(text,input)=>{const l=el('label',{},text);l.append(input);return l};
+const check=(text,input)=>el('label',{className:'chk'},input,text);
+
+function makeCard(mac){
+  const c={mac,open:false,dirty:new Set()}, api='/api/units/'+mac+'/';
+  c.name=el('b'); c.ip=el('span',{className:'ip'}); c.meta=el('span'); c.state=el('span',{className:'r'});
+  c.head=el('button',{className:'head',type:'button'},c.name,c.ip,c.meta,c.state);
+  c.job=el('p',{className:'job',hidden:true}); c.note=el('p',{className:'note warn',hidden:true});
+  // network
+  c.mode=el('select',{},...[['DHCP','DHCP'],['STATIC','Static'],['AUTO IP','AutoIP (169.254.x.x)']].map(([v,t])=>el('option',{value:v},t)));
+  c.addr=el('input',{inputMode:'decimal'}); c.nm=el('input',{inputMode:'decimal'}); c.gw=el('input',{inputMode:'decimal'});
+  c.fa=field('IP address',c.addr); c.fn=field('Netmask',c.nm); c.fg=field('Gateway',c.gw);
+  c.netBtn=el('button',{className:'main'},'Apply address'); const nmsg=el('span',{className:'msg'});
+  const net=el('form',{},field('Mode',c.mode),c.fa,c.fn,c.fg,el('div',{className:'full'},c.netBtn,nmsg));
+  c.vis=()=>{for(const f of [c.fa,c.fn,c.fg]) f.hidden=c.mode.value!=='STATIC'};
+  net.onsubmit=e=>{e.preventDefault(); run(c.netBtn,nmsg,async()=>{
+    await post(api+'network',{mode:c.mode.value,ip:c.addr.value.trim(),netmask:c.nm.value.trim(),gateway:c.gw.value.trim()});
+    for(const k of ['mode','addr','nm','gw']) c.dirty.delete(k)},'')};
+  // settings
+  const cb=()=>el('input',{type:'checkbox'}), num=(a,b)=>el('input',{type:'number',min:a,max:b});
+  c.set={name:el('input',{maxLength:64}),stream:num(0,32767),audioStream:num(0,32767),discoveryInterval:num(1,255),
+    mute:cb(),mediaPort1:cb(),discovery:cb(),garp:cb()};
+  c.faudio=field('Audio stream (0 follows video)',c.set.audioStream);
+  const sb=el('button',{className:'main'},'Save settings'), smsg=el('span',{className:'msg'});
+  const set=el('form',{},field('Name',c.set.name),field('Video stream',c.set.stream),c.faudio,field('Announce every (seconds)',c.set.discoveryInterval),
+    check('Announce on the network',c.set.discovery),check('Mute audio',c.set.mute),check('Multicast on port P1',c.set.mediaPort1),check('Gratuitous ARP',c.set.garp),
+    el('div',{className:'full'},sb,smsg));
+  set.onsubmit=e=>{e.preventDefault(); const body={};
+    for(const [k,i] of Object.entries(c.set)) if(c.dirty.has(k)) body[k]=i.type==='checkbox'?i.checked:i.value;
+    if(!Object.keys(body).length){smsg.className='msg';smsg.textContent='Nothing has changed.';return}
+    if(body.discovery===false&&!confirm('With announcements off, this unit is only found by sweeping its address range. Turn them off?')) return;
+    run(sb,smsg,async()=>{await post(api+'settings',body);Object.keys(body).forEach(k=>c.dirty.delete(k))},'Saved')};
+  const track=(k,i)=>i.addEventListener('input',()=>c.dirty.add(k));
+  Object.entries(c.set).forEach(([k,i])=>track(k,i)); for(const k of ['mode','addr','nm','gw']) track(k,c[k]);
+  c.mode.addEventListener('input',c.vis);
+  // actions
+  const amsg=el('span',{className:'msg'}), idb=el('button',{type:'button'},'Identify'), rb=el('button',{type:'button'},'Reboot');
+  idb.onclick=()=>run(idb,amsg,()=>post(api+'action',{action:'identify'}),'ID mode is on for a few seconds');
+  rb.onclick=()=>{if(confirm('Reboot this unit? Its video will drop out while it restarts.')) run(rb,amsg,()=>post(api+'action',{action:'reboot'}),'Rebooting')};
+  c.web=el('a',{target:'_blank',rel:'noreferrer'},'Open the unit’s own page');
+  c.table=el('table');
+  c.body=el('div',{className:'body',hidden:true},el('section',{},el('h2',{},'Network address'),net),el('section',{},el('h2',{},'Settings'),set),
+    el('section',{},el('div',{className:'full'},idb,rb,c.web,amsg)),el('details',{},el('summary',{},'Everything the unit reports'),c.table));
+  c.head.onclick=()=>{c.open=!c.open;c.body.hidden=!c.open;c.head.ariaExpanded=c.open}; c.head.ariaExpanded=false;
+  c.pick=el('input',{type:'checkbox',ariaLabel:'Select '+mac}); c.pick.onchange=()=>drawBulk();
+  c.el=el('article',{className:'unit'},el('div',{className:'top'},el('label',{className:'pick'},c.pick),c.head),c.job,c.note,c.body);
+  return c;
+}
+function put(c,k,i,v){if(c.dirty.has(k)||document.activeElement===i)return; if(i.type==='checkbox')i.checked=v; else i.value=v??''}
+function update(c,u){
+  const s=u.status||{}, on=v=>['1','on'].includes(s[v]);
+  c.u=u; c.name.textContent=u.name||u.serial||u.mac; c.ip.textContent=u.ip;
+  c.meta.textContent=[(u.serial||'').split('-')[0],u.role==='unit'?'':u.role,u.mac].filter(Boolean).join(' · ');
+  c.state.textContent=(s.IPMODE||'')+(s.IPMODE?' · ':'')+(u.online?'Online':'Not seen for '+(u.ago<120?u.ago+' s':Math.round(u.ago/60)+' min'));
+  c.state.className='r '+(u.online?'ok':'bad');
+  const j=u.job; c.job.hidden=!j; if(j){c.job.textContent=j.msg;c.job.className='job '+({done:'ok',failed:'bad'}[j.state]||'')}
+  const notes=[];
+  if(!u.local) notes.push('Outside this network’s address range, so other devices can’t reach it until you change its address.');
+  if(u.duplicate) notes.push('Another unit has the same IP address.');
+  if(s.IPTRIAL==='1'&&!(j&&j.state==='running')) notes.push('This address is on trial and will be lost at the next power cycle. Apply it to save it.');
+  if(s.SLCK==='1') notes.push('Settings are locked on this unit, so changes may be refused.');
+  if(['1','on'].includes(s.securePortsOnly)) notes.push('This unit only accepts encrypted commands, which this app doesn’t support.');
+  if(!u.status) notes.push('Found, but it hasn’t answered a status request yet.');
+  c.note.hidden=!notes.length; c.note.textContent=notes.join(' ');
+  c.netBtn.disabled=!!(j&&j.state==='running');
+  put(c,'mode',c.mode,s.IPMODE||'DHCP'); put(c,'addr',c.addr,u.ip); put(c,'nm',c.nm,u.netmask); put(c,'gw',c.gw,s.GW); c.vis();
+  const v={name:s.NAME,stream:s.STREAM,audioStream:s.STREAMAUDIO,discoveryInterval:s.discoveryIntervalSec,mute:on('MUTE'),mediaPort1:on('MEDIAPORT1'),discovery:on('enableDiscoveryPackets'),garp:on('GARP')};
+  for(const k in v) put(c,k,c.set[k],v[k]);
+  c.faudio.hidden=u.role!=='decoder';
+  c.web.href='http://'+u.ip+'/'; c.web.hidden=!u.local;
+  const sig=JSON.stringify(s); if(sig!==c.sig){c.sig=sig;c.table.replaceChildren(...Object.entries(s).filter(([k])=>k[0]!=='_').map(([k,x])=>el('tr',{},el('td',{},k),el('td',{},x))))}
+}
+async function refresh(){
+  let d; try{d=await (await fetch('/api/units')).json()}catch{$('#scan').textContent='Lost contact with the server, retrying.';return}
+  $('#sub').textContent=`${d.units.length} unit${d.units.length===1?'':'s'} found on ${d.iface} (${d.networks.join(', ')})`;
+  $('#note').textContent=d.sweepNote; $('#scan').textContent=d.scan.msg; $('#go').disabled=d.scan.running; $('#go').textContent=d.scan.running?'Scanning…':'Scan now';
+  d.units.sort((a,b)=>(a.name||a.mac).localeCompare(b.name||b.mac,undefined,{numeric:true}));
+  const list=$('#list'); list.querySelector('.empty')?.remove();
+  d.units.forEach((u,i)=>{const c=cards[u.mac]??=makeCard(u.mac); update(c,u); if(list.children[i]!==c.el) list.insertBefore(c.el,list.children[i]||null)});
+  order=d.units.map(u=>u.mac); $('#tools').hidden=!d.units.length; drawBulk();
+  if(!d.units.length) list.append(el('div',{className:'empty'},d.scan.running?'Looking for units…':'No units found. Check they’re powered and on this network, or sweep an extra range.'));
+}
+// ---- bulk
+let order=[], planned=null;
+const picked=()=>order.filter(m=>cards[m]?.pick.checked), label=m=>cards[m].name.textContent;
+const plural=n=>n+' unit'+(n===1?'':'s');
+$('#pick').onchange=e=>{const v=e.target.value; e.target.value='';
+  for(const m of order){const c=cards[m],u=c.u; c.pick.checked=v==='all'?u.online:v==='away'?u.online&&!u.local:v==='none'?false:u.online&&u.role===v}
+  drawBulk()};
+const B=(()=>{
+  const opt=(...o)=>el('select',{},...o.map(([v,t])=>el('option',{value:v},t))), tri=()=>opt(['','Leave as is'],['on','On'],['off','Off']);
+  const num=(v,a,b)=>el('input',{type:'number',min:a,max:b,value:v});
+  const b={title:el('h2'),task:opt(['network','Change network address'],['settings','Change settings'],['identify','Identify'],['reboot','Reboot']),
+    mode:opt(['DHCP','DHCP'],['STATIC','Static, from a range'],['AUTO IP','AutoIP (169.254.x.x)']),
+    start:el('input',{inputMode:'decimal',placeholder:'172.16.0.200'}),nm:el('input',{inputMode:'decimal',value:'255.255.255.0'}),gw:el('input',{inputMode:'decimal',placeholder:'172.16.0.1'}),
+    name:el('input',{maxLength:60,placeholder:'Leave as is'}),first:num(1,0,99999),
+    smode:opt(['','Leave as is'],['same','Same on every unit'],['count','Count up from']),stream:num(1,0,32767),
+    mute:tri(),mediaPort1:tri(),garp:tri(),discoveryInterval:el('input',{type:'number',min:1,max:255,placeholder:'Leave as is'}),
+    go:el('button',{className:'main'}),msg:el('span',{className:'msg'}),out:el('ul',{hidden:true}),help:el('p')};
+  b.f={mode:field('Mode',b.mode),start:field('First address',b.start),nm:field('Netmask',b.nm),gw:field('Gateway',b.gw),
+    name:field('Name ({n} becomes a number)',b.name),first:field('Number names from',b.first),smode:field('Video stream',b.smode),stream:field('Stream number',b.stream),
+    mute:field('Mute audio',b.mute),mediaPort1:field('Multicast on port P1',b.mediaPort1),garp:field('Gratuitous ARP',b.garp),discoveryInterval:field('Announce every (seconds)',b.discoveryInterval)};
+  b.form=el('form',{noValidate:false},field('Change',b.task),...Object.values(b.f),el('div',{className:'full'},b.go,b.msg));
+  $('#bulk').append(b.title,b.form,b.help,b.out);
+  b.form.addEventListener('input',()=>{planned=null;b.out.hidden=true;b.msg.textContent='';drawBulk()});
+  b.form.onsubmit=e=>{e.preventDefault();submitBulk()};
+  return b;
+})();
+function drawBulk(){
+  const p=picked(), key=p.join(), t=B.task.value, stat=t==='network'&&B.mode.value==='STATIC';
+  if(planned&&planned.key!==key){planned=null;B.out.hidden=true}
+  $('#count').textContent=p.length?p.length+' selected':'';
+  $('#bulk').hidden=!p.length&&!B.busy&&!B.keep; if(p.length) B.keep=false;
+  B.title.textContent='Change '+plural(p.length);
+  const show={mode:t==='network',start:stat,nm:stat,gw:stat};
+  for(const k of ['name','smode','mute','mediaPort1','garp','discoveryInterval']) show[k]=t==='settings';
+  show.first=t==='settings'&&B.name.value.includes('{n}'); show.stream=t==='settings'&&!!B.smode.value;
+  for(const k in B.f) B.f[k].hidden=!show[k];
+  B.start.required=B.nm.required=stat; B.stream.required=show.stream;
+  B.help.textContent=stat?'Units get addresses in the order listed below. Addresses in use are skipped, so pick a range outside your DHCP pool.':
+    t==='settings'&&B.smode.value==='same'?'Encoders each need their own stream number. Use the same number for decoders only.':'';
+  B.help.hidden=!B.help.textContent;
+  B.go.textContent=stat&&!planned?'Preview addresses':{network:'Apply to ',settings:'Save to ',identify:'Identify ',reboot:'Reboot '}[t]+plural(p.length);
+  B.go.disabled=!!B.busy||!p.length;
+}
+const items=rows=>{B.out.replaceChildren(...rows.map(([t,c])=>el('li',{className:c||''},t)));B.out.hidden=!rows.length};
+async function submitBulk(){
+  const p=picked(), t=B.task.value, n=plural(p.length), mode=B.mode.value; let make;
+  const say=(m,c='')=>{B.msg.className='msg '+c;B.msg.textContent=m};
+  B.busy=true; drawBulk();
+  try{
+    if(t==='network'&&mode==='STATIC'&&!planned){
+      say('Checking which addresses are free…');
+      const r=await post('/api/bulk/plan',{macs:p,start:B.start.value.trim(),netmask:B.nm.value.trim(),gateway:B.gw.value.trim()});
+      planned={...r,key:p.join()};
+      items([...r.plan.map(x=>[label(x.mac)+': '+cards[x.mac].u.ip+' → '+x.ip]),...(r.skipped.length?[['Skipped, in use: '+r.skipped.join(', ')]]:[])]);
+      return say('Check the list, then apply.');
+    }
+    if(t==='network'){
+      const ips=Object.fromEntries((planned?.plan||[]).map(x=>[x.mac,x.ip])), q=planned;
+      if(!confirm(`Change the network address of ${n}?`)) return say('');
+      make=m=>({kind:'network',body:mode==='STATIC'?{mode,ip:ips[m],netmask:q.netmask,gateway:q.gateway}:{mode}});
+    }else if(t==='settings'){
+      const base={}; for(const k of ['mute','mediaPort1','garp']) if(B[k].value) base[k]=B[k].value==='on';
+      if(B.discoveryInterval.value) base.discoveryInterval=B.discoveryInterval.value;
+      const nm=B.name.value.trim(), sm=B.smode.value;
+      if(!nm&&!sm&&!Object.keys(base).length) return say('Nothing to change yet.');
+      if(!confirm(`Change settings on ${n}?`)) return say('');
+      make=(m,i)=>({kind:'settings',body:{...base,...(nm&&{name:nm.replaceAll('{n}',+B.first.value+i)}),...(sm&&{stream:+B.stream.value+(sm==='count'?i:0)})}});
+    }else{
+      if(t==='reboot'&&!confirm(`Reboot ${n}? Their video will drop out while they restart.`)) return say('');
+      make=()=>({kind:'action',body:{action:t}});
+    }
+    say('Sending…'); items([]);
+    const {results}=await post('/api/bulk',{items:p.map((mac,i)=>({mac,...make(mac,i)}))});
+    const bad=results.filter(r=>r.error), good=results.length-bad.length;
+    // leave only the failures selected, ready to retry
+    for(const r of results) cards[r.mac].pick.checked=!!r.error;
+    planned=null; B.keep=true; items(bad.map(r=>[label(r.mac)+': '+r.error,'bad']));
+    say((good?(t==='network'?'Started on '+plural(good)+'. Progress shows on each unit below.':'Done on '+plural(good)+'.'):'')+(bad.length?` ${plural(bad.length)} failed.`:''),bad.length?'bad':'ok');
+  }catch(e){planned=null;items([]);say(e.message,'bad')}
+  finally{B.busy=false;refresh()}
+}
+$('#go').onclick=async()=>{try{await post('/api/scan',{ranges:$('#ranges').value})}catch(e){alert(e.message)}refresh()};
+refresh(); setInterval(refresh,2000);
+</script>
+</body></html>
