@@ -41,4 +41,4 @@ Pushing a `v*` tag builds the exe on GitHub and publishes a release. `./build-wi
 `python3 tests/test_server.py` (needs Python 3.12+) runs against a simulated unit. `python3 tests/test_winl2.py` covers the Windows networking logic.
 
 ## Tested with
-An N2412A encoder on firmware 3/2/2022, using the Docker version. Commands for other models come from AMX's API documents. The Windows version has only been run under Wine so far.
+An N2412A encoder (finding, status, address changes and basic settings) and an N2422A decoder (finding and status only), both on firmware 3/2/2022, using the Docker version. Commands for other models come from AMX's API documents. The Windows version passes its tests on Windows and runs under Wine, but has not been tried with real units yet.
