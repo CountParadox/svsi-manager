@@ -28,7 +28,12 @@ class Fake:
         self.held, self.pending, self.log = held, None, []
         self.s = {f"SVSI_{self.kind}GEN2": f"N24{'12' if self.kind == 'TX' else '22'}A-1", "NAME": f"Fake {self.mac[-2:]}", "MAC": self.mac.upper(), "IP": self.home,
                   "NM": "255.255.255.0", "GW": "10.0.33.1", "IPTRIAL": "0", "IPMODE": "STATIC",
-                  "STREAM": "1", "MUTE": "0", "GARP": "0"}
+                  "STREAM": "1", "MUTE": "0", "GARP": "0", "MEDIAPORT1": "on", "enableDiscoveryPackets": "on",
+                  "discoveryIntervalSec": "10"}
+        if self.kind == "RX":
+            self.s["STREAMAUDIO"] = "0"
+        if self.home.startswith("169.254."):
+            self.s.update(IPMODE="AUTO IP", NM="255.255.0.0", GW="169.254.1.1")
 
     def handle(self, line):
         if line != "getStatus":
@@ -193,6 +198,9 @@ if __name__ == "__main__":
     PORT = server.PORT = httpd.server_port
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     if "demo" in sys.argv:  # browse the UI with simulated units
+        FakeL2.iface = "br0"
+        for f, n in zip(fakes, ("Stage Camera", "Lectern PC", "Media Player", "Main Projector", "Foyer Display")):
+            f.s["NAME"] = n
         print(f"http://127.0.0.1:{PORT}/", flush=True)
         while True:
             for f in fakes:

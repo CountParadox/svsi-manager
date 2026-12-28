@@ -3,10 +3,21 @@
 Unofficial, and not affiliated with AMX or HARMAN. Finds AMX SVSI N-Series units on the LAN whatever IP address they have, and sets their address and basic settings.
 Web UI on port 8470. Run with `docker compose up -d --build`.
 
-**There is no login.** Anyone who can reach the port can reconfigure units, so keep it on the LAN and don't put it behind the public proxy.
+![Units found on several subnets](docs/units.png)
+
+**There is no login.** Anyone who can reach the port can reconfigure units, so keep it on the LAN and don't expose it to the internet.
+
+## Changing a unit
+Set DHCP, static or AutoIP, plus the name, stream numbers and basic options.
+
+![Address and settings for one unit](docs/unit.png)
 
 ## Bulk changes
 Tick units (or use "Select units") to change them together: DHCP, AutoIP, static addresses handed out in order from a range, names with a `{n}` counter, stream numbers, other settings, Identify and Reboot. Addresses in use are skipped and the plan is shown first. Units that fail stay ticked so they can be retried.
+
+![Previewing addresses for five units](docs/bulk.png)
+
+Screenshots show simulated units (`PORT=8999 python3 tests/test_server.py demo`).
 
 ## How it works
 - Units multicast a discovery packet to 239.254.12.16:50019 every 10 s, and it carries their MAC, IP, serial and name. The app also watches for ARP and IGMP from the SVSI OUI (00:19:0b), and an ARP sweep covers units with announcements turned off.
