@@ -26,8 +26,10 @@ else:
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 log = logging.getLogger("svsi")
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 PORT = int(os.environ.get("PORT", 8470))
+BIND = os.environ.get("BIND", "127.0.0.1" if WINDOWS else "")
+ALLOW = os.environ.get("ALLOW", "").split()  # client addresses, empty for any (the Home Assistant add-on only allows ingress)
 POLL = 30          # seconds between status refreshes
 OFFLINE_AFTER = 75
 HERE = os.path.dirname(__file__)
@@ -490,13 +492,13 @@ def graphics(mac, body):
         web = webui.open_web(l2, u, str(body.get("user") or ""), str(body.get("password") or ""))
         if op == "upload":
             file = web.upload(filename, data, body["size"], body.get("keep") is not False)
+            if body.get("replace") is True:
+                web.drop_older(file, filename)
         if op == "default" or (op == "upload" and body.get("makeDefault") is True):
             web.make_default(file, playlist)
-            if body.get("removeStock") is True:
-                stock = [i["file"] for i in web.state()["images"] if i["file"].startswith(webui.STOCK)]
-                if stock:
-                    web.delete(stock)
         if op == "delete":
+            if file.startswith(webui.STOCK):
+                raise Bad("Units don't allow their stock image to be deleted.")
             web.delete([file])
         return web.listing(playlist)
     except webui.LoginError as e:
@@ -700,15 +702,39 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
         self.end_headers()
         self.wfile.write(body)
 
     def trusted(self):
         """On a PC the server is local only, so refuse other hostnames (DNS rebinding)."""
+        if ALLOW and self.client_address[0] not in ALLOW:
+            self.close_connection = True
+            self.reply(403, {"error": "Open this app from Home Assistant."})
+            return False
         if not WINDOWS or self.headers.get("Host") in (f"127.0.0.1:{PORT}", f"localhost:{PORT}"):
             return True
         self.reply(403, {"error": "Open this app at 127.0.0.1."})
+
+    def read_body(self, limit):
+        chunked = self.headers.get("Transfer-Encoding", "").lower() == "chunked"  # Home Assistant ingress
+        data, size = bytearray(), 0 if chunked else int(self.headers.get("Content-Length") or 0)
+        try:
+            while True:
+                if chunked:
+                    size = int(self.rfile.readline(100).split(b";")[0], 16)
+                if size < 0 or len(data) + size > limit:
+                    self.close_connection = True
+                    raise Bad("That's too big. Images can be up to 20 MB.")
+                data += self.rfile.read(size)
+                if not chunked:
+                    return bytes(data)
+                self.rfile.readline(100)  # the line break after each chunk
+                if not size:
+                    return bytes(data)
+        except ValueError:
+            self.close_connection = True
+            raise Bad("That request didn't arrive intact.")
 
     def do_GET(self):
         if not self.trusted():
@@ -731,11 +757,7 @@ class Handler(BaseHTTPRequestHandler):
             # A JSON content type forces a CORS preflight, so other sites can't post here
             if self.headers.get_content_type() != "application/json":
                 raise Bad("Expected JSON.")
-            size = int(self.headers.get("Content-Length") or 0)
-            if size > (28_000_000 if self.path.endswith("/graphics") else 262144):
-                self.close_connection = True
-                raise Bad("That's too big. Images can be up to 20 MB.")
-            body = json.loads(self.rfile.read(size) or b"{}")
+            body = json.loads(self.read_body(28_000_000 if self.path.endswith("/graphics") else 262144) or b"{}")
             if not isinstance(body, dict):
                 raise Bad("Expected a JSON object.")
             m = re.fullmatch(r"/api/units/([0-9a-f:]{17})/(settings|network|action|graphics)", self.path)
@@ -770,7 +792,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     global l2
     # Claim the port first, so a second copy exits before touching the network
-    httpd = ThreadingHTTPServer(("127.0.0.1" if WINDOWS else "", PORT), Handler)
+    httpd = ThreadingHTTPServer((BIND, PORT), Handler)
     l2 = L2(os.environ.get("IFACE") or None)
     log.info("scanning on %s via %s, web UI on port %d", l2.iface, l2.kind, PORT)
     for f in (listen, sniff, poller):

@@ -302,6 +302,24 @@ class Tests(unittest.TestCase):
             t = d[54:72]
             self.assertEqual((t[2] | t[4] >> 4 << 8, t[5] | t[7] >> 4 << 8, int.from_bytes(t[:2], "little") * 10), (spec[1], spec[2], spec[4]))
 
+    def test_ingress(self):
+        def raw(text):
+            with socket.create_connection(("127.0.0.1", PORT)) as c:
+                c.sendall(text.encode())
+                c.shutdown(socket.SHUT_WR)
+                return b"".join(iter(lambda: c.recv(65536), b"")).decode()
+        head = "POST /api/units/00:00:00:00:00:00/action HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"
+        self.assertIn("Unknown unit", raw(head + '8\r\n{"action\r\n4\r\n":1}\r\n0\r\n\r\n').replace("no longer", "Unknown unit"))
+        self.assertIn("intact", raw(head + "zz\r\n"))
+        self.assertIn("too big", raw(head + "7fffffff\r\n"))
+        try:
+            server.ALLOW = ["172.30.32.2"]
+            self.assertIn(" 403 ", raw("GET /api/units HTTP/1.0\r\n\r\n"))
+            server.ALLOW = ["127.0.0.1"]
+            self.assertIn(" 200 ", raw("GET /api/units HTTP/1.0\r\n\r\n"))
+        finally:
+            server.ALLOW = []
+
     def test_graphics(self):
         web = GraphicsPage()
         httpd = ThreadingHTTPServer(("127.0.0.1", 0), web.handler())
@@ -325,7 +343,14 @@ class Tests(unittest.TestCase):
             stock = "LP_Default_Hostplay_1280x720.raw"
             g(op="default", file=stock)
             self.assertEqual(set(web.lists.values()), {stock})  # every playlist goes back, not just the first
-            self.assertEqual([i["title"] for i in g(**up, removeStock=True)["images"]], ["My_logo.png"])
+            self.assertIn("stock", g(op="delete", file=stock)["error"])  # real units ignore the command
+            self.assertEqual([i["title"] for i in g(op="delete", file="LP_My_logo.png_1280x720.raw")["images"]], ["Default_Hostplay"])
+            eva = dict(up, name="EVA_x.png", replace=True)
+            for _ in range(3):  # sending it again takes the earlier one's place
+                self.assertEqual([i["default"] for i in g(**eva)["images"]], [False, True])
+            self.assertEqual(len([i for i in g(**dict(eva, name="EVA_y.png", makeDefault=False))["images"]]), 3)
+            now = g(**dict(eva, makeDefault=False))["images"]  # still the default, though not asked to be
+            self.assertEqual([i["title"].startswith("EVA_x") for i in now if i["default"]], [True])
             for bad in (dict(up, data="!!"), dict(up, data="aGk="), dict(up, size="1x1"), dict(op="delete", file="../x"), dict(op="x")):
                 self.assertIn("error", g(**bad))
         finally:
@@ -379,7 +404,7 @@ class GraphicsPage:
                 if b"filename=" in raw:
                     name = re.search(rb'filename="([^"]*)"', raw)[1].decode()
                     f = f"LP_{name}_1280x720.raw"
-                    page.images += [f] if f not in page.images else []
+                    page.images.append(f if f not in page.images else f"LP_{name}_0_1280x720.raw")
                     return self.out(302, Location="/localplay.php")
                 q = {k: v[0] for k, v in parse_qs(raw.decode()).items()}
                 if self.path == "/login.php":

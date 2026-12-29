@@ -74,7 +74,7 @@ window.evaArt=(()=>{
 
   let fonts;
   async function draw(id,name,width){
-    fonts??=fetch('/eva.css').then(x=>x.text()).then(t=>t.match(/@font-face\{[^}]*\}/g).join(''));
+    fonts??=fetch('eva.css').then(x=>x.text()).then(t=>t.match(/@font-face\{[^}]*\}/g).join(''));
     const svg=art[id][1](name).replace('/*fonts*/',await fonts), img=new Image();
     img.src=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));
     await img.decode();

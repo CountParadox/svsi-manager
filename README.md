@@ -19,7 +19,7 @@ Encoders across the top, decoders down the side, both in alphabetical order. Cli
 - **AES67 audio:** address, port, 2 or 8 channels. Encoders that support it (N2412A) only. The unit's normal audio stream is off while it's on.
 - **Video input (EDID):** 720p60 to 4K60 presets, or the unit's own factory EDIDs.
 - **USB and KVM, serial port.**
-- **No-signal graphics:** upload an image, make it the default, delete others including the stock ones. This goes through the unit's web page, trying the factory login first and asking only if the unit uses a different one. That isn't saved. The login crosses the network unencrypted, as it does in a browser, unless the unit is set to HTTPS only. Stock images can't be downloaded first, so deleting them may be permanent.
+- **No-signal graphics:** upload an image, make it the default, delete your others. This goes through the unit's web page, trying the factory login first and asking only if the unit uses a different one. That isn't saved. The login crosses the network unencrypted, as it does in a browser, unless the unit is set to HTTPS only. The stock image stays on the unit: the firmware accepts the delete command but ignores it.
 
 ![Address and settings for one unit](docs/unit.png)
 
@@ -32,7 +32,7 @@ Tick units (or use "Select units") to change them together: DHCP, AutoIP, static
 
 Screenshots show simulated units (`PORT=8999 python3 tests/test_server.py demo`).
 
-The footer shows the version and build, and has a button for a surprise. While that theme is on, the graphics sections also offer matching no-signal, no-source, local content and other screens, drawn with each unit's name.
+The footer shows the version and build, and has a button for a surprise. While that theme is on, the graphics sections also offer matching no-signal, no-source, local content and other screens, drawn with each unit's name, one at a time or all at once. Uploading a design again replaces the earlier copy.
 
 ![The seven themed screens](docs/eva-graphics.png)
 
@@ -54,8 +54,11 @@ Pushing a `v*` tag builds the exe on GitHub and publishes a release. `./build-wi
 - Listens on every connected adapter. Windows Firewall must allow it, or announcements won't arrive.
 - Can't watch ARP/IGMP traffic, and extra sweeps are limited to /22. A unit with announcements off on an unknown subnet is easier to find with the Docker version.
 
+## Home Assistant
+There is an add-on in [CountParadox's add-on repository](https://github.com/CountParadox/hassio-addons), which opens the app from the sidebar.
+
 ## Settings
-`PORT` (default 8470), `IFACE` (default: the interface with the default route). The Docker version needs a Linux host, not Docker Desktop. Units must be on the same layer 2 network (VLAN) as the host.
+`PORT` (default 8470), `IFACE` (default: the interface with the default route). `BIND` is the address the web UI listens on (default: all), and `ALLOW` limits it to certain client addresses, separated by spaces. The Docker version needs a Linux host, not Docker Desktop. Units must be on the same layer 2 network (VLAN) as the host.
 
 ## Tests
 `python3 tests/test_server.py` (needs Python 3.12+) runs against a simulated unit. `python3 tests/test_winl2.py` covers the Windows networking logic.
@@ -64,4 +67,4 @@ Pushing a `v*` tag builds the exe on GitHub and publishes a release. `./build-wi
 The footer theme is adapted from [Evangelion UI](https://www.ff.bio/ui/evangelion) (MIT). Its fonts are subsets of Barlow Condensed, Share Tech Mono and Shippori Mincho B1 (SIL OFL 1.1).
 
 ## Tested with
-Six N2412A encoders and five N2422A decoders on firmware 3/2/2022, using the Docker version. Finding, status, addresses, routing, multicast assignment and every setting above were changed on real units and read back. The following were not: whether a source follows an EDID preset, AES67 audio reaching other equipment, USB devices and serial data passing through, and deleting the stock images. Commands for other models come from AMX's API documents. The Windows version passes its tests on Windows and runs under Wine, but has not been tried with real units yet.
+Six N2412A encoders and five N2422A decoders on firmware 3/2/2022, using the Docker version. Finding, status, addresses, routing, multicast assignment and every setting above were changed on real units and read back. The following were not: whether a source follows an EDID preset, AES67 audio reaching other equipment, and USB devices and serial data passing through. Commands for other models come from AMX's API documents. The Windows version passes its tests on Windows and runs under Wine, but has not been tried with real units yet.

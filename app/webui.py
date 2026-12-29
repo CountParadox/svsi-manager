@@ -153,8 +153,8 @@ class Web:
             time.sleep(2)
             st = self.state()
             files = {i["file"] for i in st["images"]}
-            if not st["busy"] and (files - before or want in files):
-                return want if want in files else (files - before).pop()
+            if not st["busy"] and files - before:  # a repeated name gets a number added
+                return want if want in files - before else (files - before).pop()
         raise WebError("The unit didn't finish converting the image. It may not support that file.")
 
     def set_list(self, n, pl, image):
@@ -185,6 +185,15 @@ class Web:
                     o = next(x for x in st["screens"][s] if x.get("data-binfilename") == image["file"])
                 form.update({s: o.get("value", ""), s + "_bin": o.get("data-binfilename", "")})
             self.request("POST", "/localplay.php", form)
+
+    def drop_older(self, file, filename):
+        """Put a new upload in place of earlier ones with the same name, then delete those."""
+        image = self.find(file)
+        old = {i["file"] for i in self.state()["images"]
+               if i["file"] != file and re.fullmatch(rf"LP_{re.escape(filename)}(_\d+)?_\d+x\d+\.raw", i["file"])}
+        if old:
+            self.replace(image, old)
+            self.delete(sorted(old))
 
     def find(self, file):
         for i in self.idle()["images"]:
