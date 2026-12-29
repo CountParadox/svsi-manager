@@ -292,7 +292,8 @@ class Tests(unittest.TestCase):
     def test_about_and_theme(self):
         get = lambda p: urllib.request.urlopen(f"http://127.0.0.1:{PORT}{p}")
         self.assertEqual(json.load(get("/api/about"))["version"], server.VERSION)
-        self.assertEqual(get("/eva.css").headers["Content-Type"], "text/css; charset=utf-8")
+        for path, kind in (("/eva.css", "text/css"), ("/eva.js", "text/javascript")):
+            self.assertEqual(get(path).headers["Content-Type"], kind + "; charset=utf-8")
 
     def test_edids(self):
         for m, spec in edid.MODES.items():

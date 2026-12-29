@@ -8,5 +8,5 @@ printf '{"built": "%s", "commit": "%s"}' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(git
 docker run --rm -v "$PWD:/src" -w /src tobix/pywine:3.13 sh -c '
   wine pip install -q pyinstaller &&
   wine pyinstaller --onefile --console --uac-admin --name SVSI-Manager --paths app \
-    --hidden-import winl2 --add-data "app/index.html;." --add-data "app/eva.css;." --add-data "app/build.json;." --distpath dist --workpath /tmp/build --noupx app/server.py;
+    --hidden-import winl2 --add-data "app/index.html;." --add-data "app/eva.css;." --add-data "app/eva.js;." --add-data "app/build.json;." --distpath dist --workpath /tmp/build --noupx app/server.py;
   r=$?; rm -f SVSI-Manager.spec; wineserver -w; exit $r'

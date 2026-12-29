@@ -32,7 +32,9 @@ Tick units (or use "Select units") to change them together: DHCP, AutoIP, static
 
 Screenshots show simulated units (`PORT=8999 python3 tests/test_server.py demo`).
 
-The footer shows the version and build, and has a button for a surprise.
+The footer shows the version and build, and has a button for a surprise. While that theme is on, the graphics sections also offer matching no-signal, no-source, local content and other screens, drawn with each unit's name.
+
+![The seven themed screens](docs/eva-graphics.png)
 
 ## How it works
 - Units multicast a discovery packet to 239.254.12.16:50019 every 10 s, and it carries their MAC, IP, serial and name. The app also watches for ARP and IGMP from the SVSI OUI (00:19:0b), and an ARP sweep covers units with announcements turned off.

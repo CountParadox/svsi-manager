@@ -32,7 +32,8 @@ POLL = 30          # seconds between status refreshes
 OFFLINE_AFTER = 75
 HERE = os.path.dirname(__file__)
 HTML = open(os.path.join(HERE, "index.html"), "rb").read()
-EVA = open(os.path.join(HERE, "eva.css"), "rb").read()
+THEME = {"/eva.css": "text/css", "/eva.js": "text/javascript"}
+THEME = {path: (open(os.path.join(HERE, path[1:]), "rb").read(), kind + "; charset=utf-8") for path, kind in THEME.items()}
 
 units, lock = {}, threading.RLock()
 scan = {"running": False, "msg": "", "at": 0}
@@ -714,8 +715,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/":
             self.reply(200, HTML, "text/html; charset=utf-8")
-        elif self.path == "/eva.css":
-            self.reply(200, EVA, "text/css; charset=utf-8")
+        elif self.path in THEME:
+            self.reply(200, *THEME[self.path])
         elif self.path == "/api/about":
             self.reply(200, about())
         elif self.path == "/api/units":

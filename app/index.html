@@ -5,8 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SVSI Manager</title>
 <script>
-function eva(on){let l=document.getElementById('evacss');if(on&&!l){l=document.createElement('link');l.id='evacss';l.rel='stylesheet';l.href='/eva.css';document.head.append(l)}
-  document.documentElement.classList.toggle('eva',on);return l}
+let evaReady; // the theme's files load the first time it's switched on
+const evaOn=()=>document.documentElement.classList.contains('eva');
+function eva(on){const add=(tag,props)=>new Promise(r=>{const e=Object.assign(document.createElement(tag),props);e.onload=e.onerror=r;document.head.append(e)});
+  if(on) evaReady??=Promise.all([add('link',{rel:'stylesheet',href:'/eva.css'}),add('script',{src:'/eva.js'})]);
+  document.documentElement.classList.toggle('eva',on)}
 try{if(localStorage.eva==='1')eva(true)}catch{}
 </script>
 <style>
@@ -86,6 +89,10 @@ nav button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);fon
 .imgs img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#000;border-radius:4px;margin-bottom:6px}
 .imgs button{min-height:36px;padding:0 10px;margin:6px 6px 0 0;font-size:14px}
 input[type=file]{padding:8px}
+.art{grid-column:1/-1;display:none}
+.eva .art{display:block}
+.art button{padding:8px;min-height:0;text-align:left;font-size:14px}
+.art button img{margin-bottom:6px}
 .empty{padding:36px 16px;text-align:center;color:var(--dim)}
 footer{max-width:900px;margin:-30px auto 0;padding:14px 16px 28px;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:14px;color:var(--dim)}
 footer a{color:inherit}
@@ -251,10 +258,19 @@ function graphicsUI(c,api){
   const file=el('input',{type:'file',accept:'image/png,image/jpeg'}), size=el('select',{},el('option',{value:'1920x1080'},'1920 × 1080'),el('option',{value:'1280x720'},'1280 × 720'));
   const def=el('input',{type:'checkbox',checked:true}), stock=el('input',{type:'checkbox'}), keep=el('input',{type:'checkbox',checked:true}), up=el('button',{className:'main'},'Upload');
   const form=el('form',{hidden:true},field('Image (PNG or JPEG, up to 20 MB)',file),field('Show at',size),check('Keep its shape',keep),check('Make it the default',def),check('Remove the stock images',stock),el('div',{className:'full'},up));
+  // designs that come with the EVA theme, drawn with this unit's name
+  let pick=null, drawn=''; const wall=el('div',{className:'imgs'}), named=el('input',{type:'checkbox',checked:true});
+  const art=el('div',{className:'art'},el('p',{className:'help'},'Or use one of these:'),wall,check('Put the unit’s name on it',named));
+  const nameOf=()=>named.checked?c.name.textContent:'', choose=id=>{pick=id;for(const b of wall.children)b.ariaPressed=b.dataset.id===id};
+  async function drawArt(){if(!evaOn()||form.hidden||drawn===nameOf()+'|')return; await evaReady; if(!window.evaArt)return;
+    const n=nameOf(); drawn=n+'|'; wall.replaceChildren();
+    for(const [id,title] of evaArt.list){const src=await evaArt.thumb(id,n); if(drawn!==n+'|')return;
+      const b=el('button',{type:'button'},el('img',{src,alt:''}),title); b.dataset.id=id; b.ariaPressed=pick===id; b.onclick=()=>{file.value='';choose(pick===id?null:id)}; wall.append(b)}}
+  named.onchange=drawArt; file.onchange=()=>choose(null); addEventListener('evaon',drawArt); form.append(art);
   def.onchange=()=>{stock.disabled=!def.checked;if(!def.checked)stock.checked=false};
   const go=async(btn,body,done)=>{btn.disabled=true;m.className='msg';m.textContent=body.op==='upload'?'Uploading. The unit takes up to a minute to convert it…':'Working…';
     try{draw(await post(api+'graphics',{...login,...body}));m.textContent=done;m.className='msg ok';fu.hidden=fp.hidden=true}catch(e){if(e.login)fu.hidden=fp.hidden=false;m.textContent=e.message;m.className='msg bad'}btn.disabled=false};
-  function draw(d){form.hidden=false;show.textContent='Refresh';
+  function draw(d){form.hidden=false;show.textContent='Refresh';drawArt();
     imgs.replaceChildren(...d.images.map(i=>{const f=el('figure',{},...(i.thumb?[el('img',{src:i.thumb,alt:''})]:[]),i.title,el('div',{className:'help'},`${i.width} × ${i.height}${i.stock?' · stock':''}${i.default?' · default':''}`));
       if(!i.default){const a=el('button',{type:'button'},'Make default'),x=el('button',{type:'button'},'Delete');
         a.onclick=()=>go(a,{op:'default',file:i.file},'Default changed');
@@ -264,7 +280,7 @@ function graphicsUI(c,api){
   fu.hidden=fp.hidden=true;
   const lf=el('form',{},fu,fp,el('div',{className:'full'},show,m));
   lf.onfocusin=L.load; lf.onsubmit=e=>{e.preventDefault();go(show,{op:'list'},'')};
-  form.onsubmit=async e=>{e.preventDefault();const f=file.files[0];if(!f){m.className='msg bad';m.textContent='Choose an image first.';return}
+  form.onsubmit=async e=>{e.preventDefault();const f=pick&&evaOn()?await evaArt.file(pick,nameOf(),size.value):file.files[0];if(!f){m.className='msg bad';m.textContent='Choose an image first.';return}
     if(f.size>2e7){m.className='msg bad';m.textContent='Images can be up to 20 MB.';return}
     if(stock.checked&&!confirm('Remove the stock images from this unit? They can’t be downloaded first, so you may not be able to get them back.'))return;
     await go(up,{op:'upload',name:f.name,data:await b64(f),size:size.value,keep:keep.checked,makeDefault:def.checked,removeStock:stock.checked},'Uploaded')};
@@ -328,6 +344,7 @@ const B=(()=>{
     edid:el('select'),usb:tri(),kvm:tri(),
     baud:opt(...BAUD),bits:opt(['8','8'],['7','7']),parity:opt(['none','None'],['odd','Odd'],['even','Even']),stop:opt(['1','1'],['2','2']),
     guser:el('input',{autocomplete:'off'}),gpass:el('input',{type:'password',autocomplete:'off'}),gfile:el('input',{type:'file',accept:'image/png,image/jpeg'}),
+    gart:el('select'),gname:opt(['1','Show it'],['','Leave it off']),
     gsize:opt(['1920x1080','1920 × 1080'],['1280x720','1280 × 720']),gstock:opt(['','Keep them'],['1','Remove them']),
     go:el('button',{className:'main'}),msg:el('span',{className:'msg'}),out:el('ul',{hidden:true}),help:el('p')};
   b.f={mode:field('Mode',b.mode),start:field('First address',b.start),nm:field('Netmask',b.nm),gw:field('Gateway',b.gw),
@@ -337,7 +354,7 @@ const B=(()=>{
     aon:field('Send AES67',b.aon),aip:field('First address, counting up',b.aip),aport:field('Port',b.aport),ach:field('Channels',b.ach),
     edid:field('Ask sources for',b.edid),usb:field('USB',b.usb),kvm:field('KVM',b.kvm),
     baud:field('Baud',b.baud),bits:field('Data bits',b.bits),parity:field('Parity',b.parity),stop:field('Stop bits',b.stop),
-    guser:field('Units’ web login',b.guser),gpass:field('Password',b.gpass),gfile:field('Image (PNG or JPEG, up to 20 MB)',b.gfile),gsize:field('Show at',b.gsize),gstock:field('Stock images',b.gstock)};
+    guser:field('Units’ web login',b.guser),gpass:field('Password',b.gpass),gart:field('Graphic',b.gart),gfile:field('Image (PNG or JPEG, up to 20 MB)',b.gfile),gname:field('Unit’s name',b.gname),gsize:field('Show at',b.gsize),gstock:field('Stock images',b.gstock)};
   b.baud.value='9600';
   b.form=el('form',{noValidate:false},field('Change',b.task),...Object.values(b.f),el('div',{className:'full'},b.go,b.msg));
   $('#bulk').append(b.title,b.form,b.help,b.out);
@@ -356,6 +373,8 @@ function drawBulk(){
   for(const k of ['name','smode','mute','mediaPort1','garp','discoveryInterval']) show[k]=t==='settings';
   show.first=t==='settings'&&B.name.value.includes('{n}'); show.stream=t==='settings'&&!!B.smode.value;
   for(const [k,ks] of Object.entries({multicast:['mstd','mfirst'],aes67:['aon','aip','aport','ach'],edid:['edid'],usb:['usb','kvm'],serial:['baud','bits','parity','stop'],graphics:['gfile','gsize','gstock']})) for(const x of ks) show[x]=t===k;
+  const art=t==='graphics'&&evaOn()&&window.evaArt; fill(B.gart,[['','My own image'],...(window.evaArt?.list||[])]);
+  show.gart=!!art; show.gname=!!art&&!!B.gart.value; if(show.gname) show.gfile=false;
   show.guser=show.gpass=t==='graphics'&&!!B.login;
   show.mprefix=t==='multicast'&&B.mstd.value==='on';
   for(const k in B.f) B.f[k].hidden=!show[k];
@@ -424,13 +443,14 @@ async function submitBulk(){
       if(!confirm(`Change ${n}?`+(t==='edid'?' Sources may drop out while they read the new EDID.':''))) return say('');
       make=(m,i)=>({kind:'settings',body:{[t]:v(i)}});
     }else if(t==='graphics'){
-      const f=B.gfile.files[0]; if(!f) return say('Choose an image first.','bad'); if(f.size>2e7) return say('Images can be up to 20 MB.','bad');
+      const art=evaOn()&&window.evaArt&&B.gart.value, f=art||B.gfile.files[0]; if(!f) return say('Choose an image first.','bad'); if(f.size>2e7) return say('Images can be up to 20 MB.','bad');
       if(!confirm(`Upload this image to ${n} and make it the default?`+(B.gstock.value?' The stock images will be removed. They can’t be downloaded first, so you may not be able to get them back.':''))) return say('');
       login.user=B.guser.value;login.password=B.gpass.value;
-      const data=await b64(f); let done=0;
+      const same=art?null:{name:f.name,data:await b64(f)}, size=B.gsize.value, named=!!B.gname.value; let done=0;
+      const forUnit=async m=>{if(same)return same; const x=await evaArt.file(art,named?label(m):'',size); return {name:x.name,data:await b64(x)}};
       bulkRun=async()=>{const q=[...p],results=[];
         await Promise.all([1,2,3,4].map(async()=>{for(let m;m=q.shift();){let error=null;
-          try{await post('/api/units/'+m+'/graphics',{...login,op:'upload',name:f.name,data,size:B.gsize.value,makeDefault:true,removeStock:!!B.gstock.value})}catch(e){error=e.message;if(e.login)B.login=true}
+          try{await post('/api/units/'+m+'/graphics',{...login,op:'upload',...await forUnit(m),size,makeDefault:true,removeStock:!!B.gstock.value})}catch(e){error=e.message;if(e.login)B.login=true}
           results.push({mac:m,error}); say(`Uploading, ${++done} of ${p.length} done…`)}}));return {results}};
     }else{
       if(t==='reboot'&&!confirm(`Reboot ${n}? Their video will drop out while they restart.`)) return say('');
@@ -451,11 +471,11 @@ const hexes=()=>{let g='';for(let r=0;r<7;r++)for(let c=0;c<7;c++){const x=c*156
   g+=`<g transform="translate(${x} ${y})" style="animation-delay:${d}ms"><polygon points="50,0 150,0 200,87 150,173 50,173 0,87"/><path d="M100 17 130 62H70zM70 111h60l-30 45z"/><text x="100" y="87">${(r+c)%2?'警告':'緊急'}</text></g>`}
   return `<svg viewBox="150 150 840 840" aria-hidden="true">${g}</svg>`};
 const evaState=on=>{$('#eva').ariaPressed=on;$('#evacredit').hidden=!on};
-evaState(document.documentElement.classList.contains('eva'));
-$('#eva').onclick=async()=>{const on=!document.documentElement.classList.contains('eva'), fresh=!document.getElementById('evacss'), l=eva(on);
+evaState(evaOn());
+$('#eva').onclick=async()=>{const on=!evaOn(); eva(on);
   evaState(on); try{localStorage.eva=on?'1':'0'}catch{}
-  document.getElementById('alarm')?.remove(); if(!on) return;
-  if(fresh) await new Promise(r=>{l.onload=l.onerror=r});
+  document.getElementById('alarm')?.remove(); drawBulk(); if(!on) return;
+  await evaReady; drawBulk(); dispatchEvent(new Event('evaon'));
   const a=el('div',{id:'alarm',innerHTML:hexes()}); a.onanimationend=e=>{if(e.target===a)a.remove()}; document.body.append(a); if(getComputedStyle(a).display==='none')a.remove()};
 fetch('/api/about').then(r=>r.json()).then(a=>{$('#ver').textContent=[`SVSI Manager ${a.version}`,a.built?'Built '+new Date(a.built).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'Running from source',a.commit&&'Commit '+a.commit,a.system].filter(Boolean).join(' · ')}).catch(()=>{});
 $('#go').onclick=async()=>{try{await post('/api/scan',{ranges:$('#ranges').value})}catch(e){alert(e.message)}refresh()};
