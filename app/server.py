@@ -1,4 +1,6 @@
 """SVSI Manager: finds AMX SVSI units on the LAN at any IP address and configures them."""
+import base64
+import binascii
 import ipaddress
 import json
 import logging
@@ -11,7 +13,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import edid
 import svsi
+import webui
 
 WINDOWS = sys.platform == "win32"
 if WINDOWS:
@@ -148,13 +152,15 @@ def role(st):
 
 
 def send(u, cmd):
-    log.info("%s <- %s", u["mac"], cmd)
+    log.info("%s <- %s", u["mac"], cmd[:80])
     try:
         r = svsi.command(l2, u, cmd)
     except OSError as e:
         raise Bad(f"Couldn't reach the unit at {u['ip']}: {e}")
     if "unknown command" in r.lower():
-        raise Bad(f"This model doesn't support “{cmd}”.")
+        raise Bad(f"This model doesn't support “{cmd[:60]}”.")
+    if r.upper().startswith("ERROR"):
+        raise Bad("The unit refused that: " + r.split("\r")[0][6:200].strip())
     return r
 
 
@@ -196,10 +202,116 @@ SETTINGS = {
 }
 
 
+def ipv4(v):
+    try:
+        return ipaddress.IPv4Address(str(v).strip())
+    except ValueError:
+        raise Bad("That isn't a valid IP address.")
+
+
+def need(ok, what):
+    if not ok:
+        raise Bad(f"This unit doesn't have {what}.")
+
+
+def fields(v, *allowed):
+    if not isinstance(v, dict) or not v or set(v) - set(allowed):
+        raise Bad("Some of those values aren't recognised.")
+    return v
+
+
+def aes67(v, u):
+    st = u["status"] or {}
+    need(role(st) == "encoder" and "AESTX" in st, "AES67 output")
+    fields(v, "on", "ip", "port", "channels")
+    cmds, addr = [], st["AESTX"].split(":")[0]
+    if v.get("ip"):
+        a = ipv4(v["ip"])
+        if a.packed[0] != 239 or str(a) == "239.254.12.16":
+            raise Bad("AES67 addresses must start with 239 and not be the units' own 239.254.12.16.")
+        addr = str(a)
+        cmds.append(f"aes67MCIPAddr:{addr}")
+    if v.get("port"):
+        cmds.append(f"aes67Port:{number(1024, 65535)(v['port'])}")
+    if v.get("channels"):
+        if str(v["channels"]) not in ("2", "8"):
+            raise Bad("AES67 sends 2 or 8 channels.")
+        cmds.append(f"aes67Channels:{v['channels']}")
+    if "on" in v:
+        if v["on"] is True and addr == "0.0.0.0":
+            raise Bad("Give the unit an AES67 address before turning it on.")
+        cmds.append(f"aes67Audio:{onoff(v['on'])}")
+    return cmds
+
+
+def prefix_ip(v):
+    """The unit swaps the last number for its stream number, and adds 128 to the third for audio."""
+    a = ipv4(v).packed
+    if a[0] != 239 or a[2] > 127 or a[:3] == bytes((239, 254, 12)) or (a[1] % 128 == 0 and a[2] == 0):
+        raise Bad("Use a prefix like 239.10.20. The first number must be 239 and the third 0 to 127. "
+                  "239.254.12, 239.0.0 and 239.128.0 are reserved.")
+    return f"239.{a[1]}.{a[2]}.1"
+
+
+def multicast(v, u):
+    need("USERMCMODE" in (u["status"] or {}), "a custom multicast setting")
+    fields(v, "on", "ip")
+    if v.get("on"):
+        return [f"setSettings:userMCIP:{prefix_ip(v.get('ip'))}", "setSettings:enableUserMCIP:on"]
+    return ["setSettings:enableUserMCIP:off"]
+
+
+def set_edid(v, u):
+    need(role(u["status"]) == "encoder", "a video input")
+    v = str(v)
+    if v in edid.MODES:
+        return ["setSettings:setedid:" + edid.build(v).hex()]
+    if v in edid.FACTORY:
+        return [f"setSettings:resetedid:{v}"]
+    raise Bad("Choose one of the listed EDIDs.")
+
+
+def serial(v, u):
+    need("BAUD" in (u["status"] or {}), "a serial port")
+    fields(v, "baud", "bits", "parity", "stop")
+    if str(v.get("baud")) not in ("300", "600", "1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200", "230400") \
+            or str(v.get("bits")) not in ("7", "8") or str(v.get("stop")) not in ("1", "2") \
+            or v.get("parity") not in ("none", "odd", "even"):
+        raise Bad("Those serial settings aren't valid.")
+    # The unit reads "odd" and "even" as none, but accepts these numbers
+    return [f"serSet:{v['baud']},{v['bits']},{ {'none': 'none', 'odd': 1, 'even': 2}[v['parity']]},{v['stop']}"]
+
+
+def usb(v, u):
+    st = u["status"] or {}
+    need("USB" in st, "USB")
+    fields(v, "usb", "kvm", "host")
+    cmds = [f"setSettings:{k}Enable:{onoff(v[k])}" for k in ("usb", "kvm") if k in v]
+    if v.get("host"):
+        need(role(st) == "decoder", "a USB host setting")
+        a = ipv4(v["host"])
+        if a.is_multicast or a.is_loopback or a.is_unspecified:
+            raise Bad("Enter the encoder's address.")
+        cmds.append(f"KVMMasterIP:{a},0")
+    return cmds
+
+
+GROUPS = {"aes67": aes67, "multicast": multicast, "edid": set_edid, "serial": serial, "usb": usb}
+
+
+def send_all(u, cmds):
+    for c in cmds:
+        send(u, c)
+        time.sleep(0.5)  # the API guide asks for a gap between commands
+
+
 def apply_settings(mac, body):
     u = get_unit(mac)
     cmds = []
     for k, v in body.items():
+        if k in GROUPS:
+            cmds += GROUPS[k](v, u)
+            continue
         if k not in SETTINGS:
             raise Bad(f"Unknown setting {k}.")
         check, cmd = SETTINGS[k]
@@ -209,10 +321,166 @@ def apply_settings(mac, body):
             if not cmd:
                 raise Bad(f"{k} doesn't apply to this unit.")
         cmds.append(cmd.format(v))
-    for c in cmds:
-        send(u, c)
-        time.sleep(0.5)  # the API guide asks for a gap between commands
+    send_all(u, cmds)
     poll_unit(mac)
+
+
+# ---------------------------------------------------------------- routing
+def prefix(st):
+    return st.get("USERMCIP", "").rpartition(".")[0] if st.get("USERMCMODE") == "on" else ""
+
+
+def sources():
+    """Which encoder each decoder is showing and playing: {decoder: (video mac, audio mac)}."""
+    with lock:
+        known = {m: u["status"] for m, u in units.items() if u["status"]}
+    enc = {}
+    for m in sorted(known):
+        if role(known[m]) == "encoder":
+            enc.setdefault((prefix(known[m]), known[m].get("STREAM")), m)
+    out = {}
+    for m, st in known.items():
+        if role(st) == "decoder":
+            video, audio = st.get("STREAM"), st.get("STREAMAUDIO", "0")
+            v = enc.get((prefix(st), video))
+            out[m] = (v, v if audio in ("0", video) else enc.get((prefix(st), audio)))
+    return out
+
+
+def fresh(mac, kind):
+    poll_unit(mac)
+    u = get_unit(mac)
+    if role(u["status"]) != kind:
+        raise Bad(f"That isn't {'an encoder' if kind == 'encoder' else 'a decoder'}.")
+    return u
+
+
+def route(body):
+    """Point a decoder at an encoder. follow: audio comes from the same place as video."""
+    layer, follow = body.get("layer"), body.get("follow")
+    if layer not in ("video", "audio") or not isinstance(follow, bool) or not isinstance(body.get("usb", False), bool):
+        raise Bad("Choose what to route.")
+    d, e = fresh(str(body.get("decoder")), "decoder"), fresh(str(body.get("encoder")), "encoder")
+    connect(d, e, layer, follow, body.get("usb", False))
+
+
+def connect(d, e, layer, follow, usb_too=False):
+    ds, es = d["status"], e["status"]
+    stream, cmds = es["STREAM"], []
+    want, have = prefix(es), prefix(ds)
+    if stream == "0":
+        raise Bad(f"{e['name']} has no stream number.")
+    separate = ds.get("STREAMAUDIO", "0") not in ("0", ds.get("STREAM"))
+    if layer == "audio":
+        if want != have:
+            raise Bad("Audio can only come from an encoder with the same multicast prefix as the video.")
+        cmds.append(f"seta:{stream}")
+    else:
+        if want != have:
+            if not follow and separate:
+                raise Bad("That encoder uses a different multicast prefix, so this decoder's separate audio would stop. "
+                          "Turn on “Audio follows video” first.")
+            cmds += [f"setSettings:userMCIP:{es['USERMCIP']}", "setSettings:enableUserMCIP:on"] if want \
+                else ["setSettings:enableUserMCIP:off"]
+        if follow:
+            if ds.get("STREAMAUDIO", "0") != "0":
+                cmds.append("seta:0")
+        elif ds.get("STREAMAUDIO") == "0" and want == have and ds.get("STREAM", "0") != "0":
+            cmds.append(f"seta:{ds['STREAM']}")  # leave the sound where it was
+        cmds.append(f"set:{stream}")
+        if usb_too:
+            need("USB" in ds, "USB")
+            cmds.append(f"KVMMasterIP:{e['ip']},0")
+    send_all(d, cmds)
+    poll_unit(d["mac"])
+
+
+def assign(body):
+    """Put encoders on one multicast prefix with a unique stream number each, or back on standard
+    addresses. Decoders keep showing the same encoder."""
+    macs = body.get("macs")
+    if not isinstance(macs, list) or not 0 < len(macs) <= BULK_MAX or len(set(map(str, macs))) != len(macs):
+        raise Bad("Select some units first.")
+    chosen = [m for m in macs if role(get_unit(m)["status"]) == "encoder"]
+    if not chosen:
+        raise Bad("Select at least one encoder.")
+    base = prefix_ip(body["prefix"]) if body.get("prefix") else None
+    first = int(number(1, 255)(body.get("first")))
+    with lock:
+        used = {int(u["status"]["STREAM"]) for m, u in units.items()
+                if m not in chosen and role(u["status"]) == "encoder" and u["status"].get("STREAM", "").isdigit()}
+    free = [n for n in range(first, 256) if n not in used]
+    if len(free) < len(chosen):
+        raise Bad(f"Only {len(free)} stream numbers are free from {first} up, but {len(chosen)} encoders are selected.")
+    a, b, c = (base or "239.255.37.1").split(".")[:3]
+    out = [{"mac": m, "stream": n, "video": f"{a}.{b}.{c}.{n}", "audio": f"{a}.{b}.{int(c) + 128}.{n}"} for m, n in zip(chosen, free)]
+    if body.get("apply") is not True:
+        return {"plan": out}
+    watching = {d: s for d, s in sources().items() if set(s) & set(chosen)}  # before anything moves
+    failed = {}
+
+    def one(x):
+        try:
+            apply_settings(x["mac"], {"multicast": {"on": bool(base), "ip": base}, "stream": x["stream"]})
+        except Bad as e:
+            failed[x["mac"]] = str(e)
+
+    def follow(item):
+        mac, (video, audio) = item
+        try:
+            d = fresh(mac, "decoder")
+            if video:
+                connect(d, get_unit(video), "video", True)
+            if audio and audio != video:
+                connect(get_unit(mac), get_unit(audio), "audio", False)
+        except Bad as e:
+            failed[mac] = str(e)
+    with ThreadPoolExecutor(16) as pool:
+        list(pool.map(one, out))
+        list(pool.map(follow, watching.items()))
+    return {"plan": out, "moved": len(watching), "failed": failed}
+
+
+# ---------------------------------------------------------------- graphics
+def graphics(mac, body):
+    """List, add, choose or delete the images a unit shows when it has no video."""
+    u, op = get_unit(mac), body.get("op")
+    if op not in ("list", "upload", "default", "delete"):
+        raise Bad("Unknown action.")
+    data = filename = None
+    if op == "upload":
+        try:
+            data = base64.b64decode(str(body.get("data")), validate=True)
+        except (binascii.Error, ValueError):
+            raise Bad("That file didn't arrive intact.")
+        if not (data.startswith(b"\x89PNG\r\n") or data.startswith(b"\xff\xd8\xff")):
+            raise Bad("Choose a PNG or JPEG image.")
+        if body.get("size") not in webui.SIZES:
+            raise Bad("Choose a size.")
+        stem = re.sub(r"[^A-Za-z0-9_-]+", "_", str(body.get("name", "")).rpartition(".")[0]).strip("_")[:30] or "image"
+        filename = stem + (".png" if data[:1] == b"\x89" else ".jpg")
+        if filename.startswith("Default_"):
+            filename = "My_" + filename
+    file = body.get("file")
+    if op in ("default", "delete") and not (isinstance(file, str) and re.fullmatch(r"[\w .()-]{1,120}", file)):
+        raise Bad("Choose an image.")
+    playlist = (u["status"] or {}).get("PLAYLIST", "1")
+    playlist = int(playlist) if playlist.isdigit() and 1 <= int(playlist) <= 8 else 1
+    try:
+        web = webui.Web(l2, u, str(body.get("user", "")), str(body.get("password", "")))
+        if op == "upload":
+            file = web.upload(filename, data, body["size"], body.get("keep") is not False)
+        if op == "default" or (op == "upload" and body.get("makeDefault") is True):
+            web.make_default(file, playlist)
+            if body.get("removeStock") is True:
+                stock = [i["file"] for i in web.state()["images"] if i["file"].startswith(webui.STOCK)]
+                if stock:
+                    web.delete(stock)
+        if op == "delete":
+            web.delete([file])
+        return web.listing(playlist)
+    except webui.WebError as e:
+        raise Bad(str(e))
 
 
 def action(mac, body):
@@ -379,7 +647,14 @@ def view():
                      ago=int(now - u["last_seen"]), local=l2_local(u["ip"]),
                      duplicate=sum(x["ip"] == u["ip"] for x in units.values()) > 1)
             out.append(v)
-        return {"units": out, "scan": dict(scan), "iface": l2.iface, "sweepNote": l2.SWEEP_NOTE, "networks": [str(n) for n in nets_cache()]}
+        src = sources()
+        streams = [(prefix(u["status"]), u["status"].get("STREAM")) for u in out if u["role"] == "encoder"]
+        for v in out:
+            if v["role"] == "decoder":
+                v["video"], v["audio"] = src.get(v["mac"], (None, None))
+            elif v["role"] == "encoder":
+                v["clash"] = streams.count((prefix(v["status"]), v["status"].get("STREAM"))) > 1
+        return {"edids": {**{k: m[0] for k, m in edid.MODES.items()}, **edid.FACTORY}, "units": out, "scan": dict(scan), "iface": l2.iface, "sweepNote": l2.SWEEP_NOTE, "networks": [str(n) for n in nets_cache()]}
 
 
 _nets = [0, []]
@@ -430,17 +705,27 @@ class Handler(BaseHTTPRequestHandler):
             # A JSON content type forces a CORS preflight, so other sites can't post here
             if self.headers.get_content_type() != "application/json":
                 raise Bad("Expected JSON.")
-            body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 65536)) or b"{}")
+            size = int(self.headers.get("Content-Length") or 0)
+            if size > (28_000_000 if self.path.endswith("/graphics") else 262144):
+                self.close_connection = True
+                raise Bad("That's too big. Images can be up to 20 MB.")
+            body = json.loads(self.rfile.read(size) or b"{}")
             if not isinstance(body, dict):
                 raise Bad("Expected a JSON object.")
-            m = re.fullmatch(r"/api/units/([0-9a-f:]{17})/(settings|network|action)", self.path)
+            m = re.fullmatch(r"/api/units/([0-9a-f:]{17})/(settings|network|action|graphics)", self.path)
             result = {"ok": True}
             if self.path == "/api/bulk":
                 result = bulk(body)
             elif self.path == "/api/bulk/plan":
                 result = plan(body)
+            elif self.path == "/api/bulk/multicast":
+                result = assign(body)
+            elif self.path == "/api/route":
+                route(body)
             elif self.path == "/api/scan":
                 start_scan(body)
+            elif m and m[2] == "graphics":
+                result = graphics(m[1], body)
             elif m:
                 HANDLERS[m[2]](m[1], body)
             else:
