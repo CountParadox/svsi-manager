@@ -26,7 +26,7 @@ else:
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 log = logging.getLogger("svsi")
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 PORT = int(os.environ.get("PORT", 8470))
 BIND = os.environ.get("BIND", "127.0.0.1" if WINDOWS else "")
 ALLOW = os.environ.get("ALLOW", "").split()  # client addresses, empty for any (the Home Assistant add-on only allows ingress)

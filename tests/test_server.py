@@ -308,15 +308,16 @@ class Tests(unittest.TestCase):
                 c.sendall(text.encode())
                 c.shutdown(socket.SHUT_WR)
                 return b"".join(iter(lambda: c.recv(65536), b"")).decode()
-        head = "POST /api/units/00:00:00:00:00:00/action HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"
-        self.assertIn("Unknown unit", raw(head + '8\r\n{"action\r\n4\r\n":1}\r\n0\r\n\r\n').replace("no longer", "Unknown unit"))
+        host = f"Host: 127.0.0.1:{PORT}\r\n"
+        head = "POST /api/units/00:00:00:00:00:00/action HTTP/1.1\r\n" + host + "Content-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"
+        self.assertIn("no longer in the list", raw(head + '8\r\n{"action\r\n4\r\n":1}\r\n0\r\n\r\n'))
         self.assertIn("intact", raw(head + "zz\r\n"))
         self.assertIn("too big", raw(head + "7fffffff\r\n"))
         try:
             server.ALLOW = ["172.30.32.2"]
-            self.assertIn(" 403 ", raw("GET /api/units HTTP/1.0\r\n\r\n"))
+            self.assertIn(" 403 ", raw("GET /api/units HTTP/1.0\r\n" + host + "\r\n"))
             server.ALLOW = ["127.0.0.1"]
-            self.assertIn(" 200 ", raw("GET /api/units HTTP/1.0\r\n\r\n"))
+            self.assertIn(" 200 ", raw("GET /api/units HTTP/1.0\r\n" + host + "\r\n"))
         finally:
             server.ALLOW = []
 
