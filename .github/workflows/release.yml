@@ -22,9 +22,12 @@ jobs:
       - run: python tests/test_winl2.py
       - run: python tests/test_server.py
       - run: pip install pyinstaller==6.16.0
+      - shell: bash
+        run: |
+          printf '{"built": "%s", "commit": "%s"}' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$GITHUB_SHA" > app/build.json
       - run: >
           pyinstaller --onefile --console --uac-admin --noupx --name SVSI-Manager
-          --paths app --hidden-import winl2 --add-data "app/index.html;." app/server.py
+          --paths app --hidden-import winl2 --add-data "app/index.html;." --add-data "app/eva.css;." --add-data "app/build.json;." app/server.py
       - uses: actions/upload-artifact@v4
         with:
           name: SVSI-Manager

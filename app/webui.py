@@ -10,6 +10,7 @@ from urllib.parse import urlencode
 
 STOCK = "LP_Default_"      # the images units ship with start with this
 SIZES = ("1280x720", "1920x1080")
+FACTORY_LOGIN = ("admin", "password")
 SCREENS = ("unsMode", "cpcMode", "encMode")  # unsupported mode, content protection, encryption
 
 
@@ -49,13 +50,29 @@ def parse(page):
             "free": float(free[1]) if free else None, "busy": "Image conversion in progress" in page}
 
 
+class LoginError(WebError):
+    pass
+
+
+def open_web(l2, unit, user="", password=""):
+    """Sign in with the login given, if any, then with the one units ship with."""
+    for u, p in dict.fromkeys([(user, password), FACTORY_LOGIN]):
+        if u and p:
+            try:
+                return Web(l2, unit, u, p)
+            except LoginError:
+                pass
+    raise LoginError("The unit didn't accept that username and password." if password else
+                     "This unit doesn't use the factory login. Enter its username and password.")
+
+
 class Web:
     def __init__(self, l2, unit, user, password):
         self.l2, self.unit, self.cookies = l2, unit, {}
         self.request("GET", "/login.php")
         status, _, _ = self.request("POST", "/login.php", {"username": user, "password": password, "Login": "Login"})
         if status != 302 or 'id="loginform"' in self.page("/localplay.php"):
-            raise WebError("The unit didn't accept that username and password.")
+            raise LoginError("The unit didn't accept that username and password.")
 
     def request(self, method, path, form=None, raw=None, ctype=None, timeout=30):
         addr = self.unit["ip"]

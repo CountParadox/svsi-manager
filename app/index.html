@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SVSI Manager</title>
+<script>
+function eva(on){let l=document.getElementById('evacss');if(on&&!l){l=document.createElement('link');l.id='evacss';l.rel='stylesheet';l.href='/eva.css';document.head.append(l)}
+  document.documentElement.classList.toggle('eva',on);return l}
+try{if(localStorage.eva==='1')eva(true)}catch{}
+</script>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f3f5f6,#14181a);--card:light-dark(#fff,#1d2326);--line:light-dark(#d9dfe2,#323b40);
 --text:light-dark(#182024,#e6ebed);--dim:light-dark(#58666d,#98a6ad);--accent:light-dark(#00708a,#4fc3dc);--on:light-dark(#fff,#08262d);
@@ -82,6 +87,9 @@ nav button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);fon
 .imgs button{min-height:36px;padding:0 10px;margin:6px 6px 0 0;font-size:14px}
 input[type=file]{padding:8px}
 .empty{padding:36px 16px;text-align:center;color:var(--dim)}
+footer{max-width:900px;margin:-30px auto 0;padding:14px 16px 28px;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:14px;color:var(--dim)}
+footer a{color:inherit}
+footer button{min-height:32px;padding:0 12px;margin-left:auto;font-size:13px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -105,12 +113,15 @@ input[type=file]{padding:8px}
 <section id="bulk" hidden></section>
 <div id="list"></div></div>
 </main>
+<footer><span id="ver">SVSI Manager</span><a href="https://github.com/CountParadox/svsi-manager" target="_blank" rel="noreferrer">Source</a>
+<span id="evacredit" hidden>Theme adapted from <a href="https://www.ff.bio/ui/evangelion" target="_blank" rel="noreferrer">Evangelion UI</a></span>
+<button id="eva" type="button" aria-pressed="false" title="Evangelion theme">EVA</button></footer>
 <script>
 const $=s=>document.querySelector(s), cards={};
 function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
 async function post(path,body){
   const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  const j=await r.json(); if(!r.ok) throw new Error(j.error); return j;
+  const j=await r.json(); if(!r.ok) throw Object.assign(new Error(j.error),{login:j.login}); return j;
 }
 async function run(btn,msg,fn,done){
   btn.disabled=true; msg.className='msg'; msg.textContent='Sending…';
@@ -230,19 +241,19 @@ const pre=v=>v.trim().split('.').slice(0,3).join('.'); // 239.10.20.x -> 239.10.
 let edids=[], all=[];
 function fill(sel,rows){const k=JSON.stringify(rows); if(sel.sig===k)return; sel.sig=k; const v=sel.value; sel.replaceChildren(...rows.map(([v,t])=>el('option',{value:v},t))); sel.value=rows.some(r=>r[0]===v)?v:rows[0][0]}
 // ---- graphics
-const login={user:'admin',password:''}; // kept in this tab only
+const login={user:'',password:''}; // only for units that don't use the factory login, and kept in this tab only
 const b64=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=()=>no(new Error('Couldn’t read that file.'));r.readAsDataURL(f)});
 function loginFields(){const u=el('input',{value:login.user,autocomplete:'off'}),p=el('input',{type:'password',value:login.password,autocomplete:'off'});
   const sync=()=>{login.user=u.value;login.password=p.value}; u.oninput=p.oninput=sync;
   return {u,p,load(){if(document.activeElement!==u)u.value=login.user;if(document.activeElement!==p)p.value=login.password}}}
 function graphicsUI(c,api){
-  const L=loginFields(), m=el('span',{className:'msg'}), imgs=el('div',{className:'imgs'}), show=el('button',{className:'main'},'Show graphics');
+  const L=loginFields(), fu=field('Unit’s web login',L.u), fp=field('Password',L.p), m=el('span',{className:'msg'}), imgs=el('div',{className:'imgs'}), show=el('button',{className:'main'},'Show graphics');
   const file=el('input',{type:'file',accept:'image/png,image/jpeg'}), size=el('select',{},el('option',{value:'1920x1080'},'1920 × 1080'),el('option',{value:'1280x720'},'1280 × 720'));
   const def=el('input',{type:'checkbox',checked:true}), stock=el('input',{type:'checkbox'}), keep=el('input',{type:'checkbox',checked:true}), up=el('button',{className:'main'},'Upload');
   const form=el('form',{hidden:true},field('Image (PNG or JPEG, up to 20 MB)',file),field('Show at',size),check('Keep its shape',keep),check('Make it the default',def),check('Remove the stock images',stock),el('div',{className:'full'},up));
   def.onchange=()=>{stock.disabled=!def.checked;if(!def.checked)stock.checked=false};
   const go=async(btn,body,done)=>{btn.disabled=true;m.className='msg';m.textContent=body.op==='upload'?'Uploading. The unit takes up to a minute to convert it…':'Working…';
-    try{draw(await post(api+'graphics',{...login,...body}));m.textContent=done;m.className='msg ok'}catch(e){m.textContent=e.message;m.className='msg bad'}btn.disabled=false};
+    try{draw(await post(api+'graphics',{...login,...body}));m.textContent=done;m.className='msg ok';fu.hidden=fp.hidden=true}catch(e){if(e.login)fu.hidden=fp.hidden=false;m.textContent=e.message;m.className='msg bad'}btn.disabled=false};
   function draw(d){form.hidden=false;show.textContent='Refresh';
     imgs.replaceChildren(...d.images.map(i=>{const f=el('figure',{},...(i.thumb?[el('img',{src:i.thumb,alt:''})]:[]),i.title,el('div',{className:'help'},`${i.width} × ${i.height}${i.stock?' · stock':''}${i.default?' · default':''}`));
       if(!i.default){const a=el('button',{type:'button'},'Make default'),x=el('button',{type:'button'},'Delete');
@@ -250,13 +261,14 @@ function graphicsUI(c,api){
         x.onclick=()=>{if(confirm(`Delete ${i.title} from this unit?`+(i.stock?' Stock images can’t be downloaded first, so you may not be able to get it back.':'')))go(x,{op:'delete',file:i.file},'Deleted')};f.append(a,x)}
       return f}));
     if(d.free!=null) imgs.append(el('div',{className:'help'},`${d.free} MB free`))}
-  const lf=el('form',{},field('Unit’s web login',L.u),field('Password',L.p),el('div',{className:'full'},show,m));
+  fu.hidden=fp.hidden=true;
+  const lf=el('form',{},fu,fp,el('div',{className:'full'},show,m));
   lf.onfocusin=L.load; lf.onsubmit=e=>{e.preventDefault();go(show,{op:'list'},'')};
   form.onsubmit=async e=>{e.preventDefault();const f=file.files[0];if(!f){m.className='msg bad';m.textContent='Choose an image first.';return}
     if(f.size>2e7){m.className='msg bad';m.textContent='Images can be up to 20 MB.';return}
     if(stock.checked&&!confirm('Remove the stock images from this unit? They can’t be downloaded first, so you may not be able to get them back.'))return;
     await go(up,{op:'upload',name:f.name,data:await b64(f),size:size.value,keep:keep.checked,makeDefault:def.checked,removeStock:stock.checked},'Uploaded')};
-  return el('div',{},el('p',{className:'help'},'What the unit shows when it has no video. This uses the unit’s own web page, so it needs that login. It isn’t saved.'),lf,imgs,form);
+  return el('div',{},el('p',{className:'help'},'What the unit shows when it has no video. This goes through the unit’s own web page, trying the factory login first.'),lf,imgs,form);
 }
 // ---- routing
 const busy=new Set(); let gsig='';
@@ -315,7 +327,7 @@ const B=(()=>{
     aon:tri(),aip:el('input',{inputMode:'decimal',placeholder:'239.67.0.1'}),aport:el('input',{type:'number',min:1024,max:65535,placeholder:'Leave as is'}),ach:opt(['','Leave as is'],['2','2'],['8','8']),
     edid:el('select'),usb:tri(),kvm:tri(),
     baud:opt(...BAUD),bits:opt(['8','8'],['7','7']),parity:opt(['none','None'],['odd','Odd'],['even','Even']),stop:opt(['1','1'],['2','2']),
-    guser:el('input',{autocomplete:'off',value:login.user}),gpass:el('input',{type:'password',autocomplete:'off'}),gfile:el('input',{type:'file',accept:'image/png,image/jpeg'}),
+    guser:el('input',{autocomplete:'off'}),gpass:el('input',{type:'password',autocomplete:'off'}),gfile:el('input',{type:'file',accept:'image/png,image/jpeg'}),
     gsize:opt(['1920x1080','1920 × 1080'],['1280x720','1280 × 720']),gstock:opt(['','Keep them'],['1','Remove them']),
     go:el('button',{className:'main'}),msg:el('span',{className:'msg'}),out:el('ul',{hidden:true}),help:el('p')};
   b.f={mode:field('Mode',b.mode),start:field('First address',b.start),nm:field('Netmask',b.nm),gw:field('Gateway',b.gw),
@@ -343,7 +355,8 @@ function drawBulk(){
   const show={mode:t==='network',start:stat,nm:stat,gw:stat};
   for(const k of ['name','smode','mute','mediaPort1','garp','discoveryInterval']) show[k]=t==='settings';
   show.first=t==='settings'&&B.name.value.includes('{n}'); show.stream=t==='settings'&&!!B.smode.value;
-  for(const [k,ks] of Object.entries({multicast:['mstd','mfirst'],aes67:['aon','aip','aport','ach'],edid:['edid'],usb:['usb','kvm'],serial:['baud','bits','parity','stop'],graphics:['guser','gpass','gfile','gsize','gstock']})) for(const x of ks) show[x]=t===k;
+  for(const [k,ks] of Object.entries({multicast:['mstd','mfirst'],aes67:['aon','aip','aport','ach'],edid:['edid'],usb:['usb','kvm'],serial:['baud','bits','parity','stop'],graphics:['gfile','gsize','gstock']})) for(const x of ks) show[x]=t===k;
+  show.guser=show.gpass=t==='graphics'&&!!B.login;
   show.mprefix=t==='multicast'&&B.mstd.value==='on';
   for(const k in B.f) B.f[k].hidden=!show[k];
   B.start.required=B.nm.required=stat; B.stream.required=show.stream;
@@ -351,7 +364,7 @@ function drawBulk(){
     t==='settings'&&B.smode.value==='same'?'Encoders each need their own stream number. Use the same number for decoders only.':
     ({multicast:'Encoders get addresses in the order listed. Each one’s address is the prefix plus its stream number, and audio uses the third number plus 128. Decoders already showing these encoders are moved with them.',
       aes67:'Encoders only. While AES67 is on, a unit’s normal audio stream to decoders is off.',edid:'Encoders only. AMX advises unplugging sources first.',
-      graphics:'Uploads one image to each unit and makes it the default. The login isn’t saved.'}[t]||'');
+      graphics:'Uploads one image to each unit and makes it the default. The factory web login is tried first.'}[t]||'');
   B.help.hidden=!B.help.textContent;
   const only=t==='multicast'||t==='aes67'||t==='edid'?p.filter(m=>cards[m].u.role==='encoder').length:p.length;
   B.go.textContent=(stat||t==='multicast')&&!planned?'Preview addresses':({network:'Apply to ',identify:'Identify ',reboot:'Reboot '}[t]||'Save to ')+(only===p.length?plural(only):only+' encoder'+(only===1?'':'s'));
@@ -417,7 +430,7 @@ async function submitBulk(){
       const data=await b64(f); let done=0;
       bulkRun=async()=>{const q=[...p],results=[];
         await Promise.all([1,2,3,4].map(async()=>{for(let m;m=q.shift();){let error=null;
-          try{await post('/api/units/'+m+'/graphics',{...login,op:'upload',name:f.name,data,size:B.gsize.value,makeDefault:true,removeStock:!!B.gstock.value})}catch(e){error=e.message}
+          try{await post('/api/units/'+m+'/graphics',{...login,op:'upload',name:f.name,data,size:B.gsize.value,makeDefault:true,removeStock:!!B.gstock.value})}catch(e){error=e.message;if(e.login)B.login=true}
           results.push({mac:m,error}); say(`Uploading, ${++done} of ${p.length} done…`)}}));return {results}};
     }else{
       if(t==='reboot'&&!confirm(`Reboot ${n}? Their video will drop out while they restart.`)) return say('');
@@ -433,6 +446,18 @@ async function submitBulk(){
   }catch(e){planned=null;items([]);say(e.message,'bad')}
   finally{B.busy=false;refresh()}
 }
+// ---- footer
+const hexes=()=>{let g='';for(let r=0;r<7;r++)for(let c=0;c<7;c++){const x=c*156,y=r*180+(c%2)*90,d=Math.round(Math.hypot(c-3,r-3)*90);
+  g+=`<g transform="translate(${x} ${y})" style="animation-delay:${d}ms"><polygon points="50,0 150,0 200,87 150,173 50,173 0,87"/><path d="M100 17 130 62H70zM70 111h60l-30 45z"/><text x="100" y="87">${(r+c)%2?'警告':'緊急'}</text></g>`}
+  return `<svg viewBox="150 150 840 840" aria-hidden="true">${g}</svg>`};
+const evaState=on=>{$('#eva').ariaPressed=on;$('#evacredit').hidden=!on};
+evaState(document.documentElement.classList.contains('eva'));
+$('#eva').onclick=async()=>{const on=!document.documentElement.classList.contains('eva'), fresh=!document.getElementById('evacss'), l=eva(on);
+  evaState(on); try{localStorage.eva=on?'1':'0'}catch{}
+  document.getElementById('alarm')?.remove(); if(!on) return;
+  if(fresh) await new Promise(r=>{l.onload=l.onerror=r});
+  const a=el('div',{id:'alarm',innerHTML:hexes()}); a.onanimationend=e=>{if(e.target===a)a.remove()}; document.body.append(a); if(getComputedStyle(a).display==='none')a.remove()};
+fetch('/api/about').then(r=>r.json()).then(a=>{$('#ver').textContent=[`SVSI Manager ${a.version}`,a.built?'Built '+new Date(a.built).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'Running from source',a.commit&&'Commit '+a.commit,a.system].filter(Boolean).join(' · ')}).catch(()=>{});
 $('#go').onclick=async()=>{try{await post('/api/scan',{ranges:$('#ranges').value})}catch(e){alert(e.message)}refresh()};
 refresh(); setInterval(refresh,2000);
 </script>

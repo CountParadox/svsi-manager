@@ -19,7 +19,7 @@ Encoders across the top, decoders down the side, both in alphabetical order. Cli
 - **AES67 audio:** address, port, 2 or 8 channels. Encoders that support it (N2412A) only. The unit's normal audio stream is off while it's on.
 - **Video input (EDID):** 720p60 to 4K60 presets, or the unit's own factory EDIDs.
 - **USB and KVM, serial port.**
-- **No-signal graphics:** upload an image, make it the default, delete others including the stock ones. This goes through the unit's web page, so it asks for that login each time and doesn't save it. The login crosses the network unencrypted, as it does in a browser. Stock images can't be downloaded first, so deleting them may be permanent.
+- **No-signal graphics:** upload an image, make it the default, delete others including the stock ones. This goes through the unit's web page, trying the factory login first and asking only if the unit uses a different one. That isn't saved. The login crosses the network unencrypted, as it does in a browser. Stock images can't be downloaded first, so deleting them may be permanent.
 
 ![Address and settings for one unit](docs/unit.png)
 
@@ -31,6 +31,8 @@ Tick units (or use "Select units") to change them together: DHCP, AutoIP, static
 ![Previewing multicast addresses](docs/bulk.png)
 
 Screenshots show simulated units (`PORT=8999 python3 tests/test_server.py demo`).
+
+The footer shows the version and build, and has a button for a surprise.
 
 ## How it works
 - Units multicast a discovery packet to 239.254.12.16:50019 every 10 s, and it carries their MAC, IP, serial and name. The app also watches for ARP and IGMP from the SVSI OUI (00:19:0b), and an ARP sweep covers units with announcements turned off.
@@ -55,6 +57,9 @@ Pushing a `v*` tag builds the exe on GitHub and publishes a release. `./build-wi
 
 ## Tests
 `python3 tests/test_server.py` (needs Python 3.12+) runs against a simulated unit. `python3 tests/test_winl2.py` covers the Windows networking logic.
+
+## Credits
+The footer theme is adapted from [Evangelion UI](https://www.ff.bio/ui/evangelion) (MIT). Its fonts are subsets of Barlow Condensed, Share Tech Mono and Shippori Mincho B1 (SIL OFL 1.1).
 
 ## Tested with
 Six N2412A encoders and five N2422A decoders on firmware 3/2/2022, using the Docker version. Finding, status, addresses, routing, multicast assignment and every setting above were changed on real units and read back. The following were not: whether a source follows an EDID preset, AES67 audio reaching other equipment, USB devices and serial data passing through, and deleting the stock images. Commands for other models come from AMX's API documents. The Windows version passes its tests on Windows and runs under Wine, but has not been tried with real units yet.

@@ -1,6 +1,9 @@
 services:
   svsi-manager:
-    build: .
+    build:
+      context: .
+      args:
+        COMMIT: ${COMMIT:-}     # optional, shown in the footer
     image: svsi-manager:latest
     container_name: svsi-manager
     restart: unless-stopped

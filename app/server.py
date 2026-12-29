@@ -5,6 +5,7 @@ import ipaddress
 import json
 import logging
 import os
+import platform
 import re
 import signal
 import sys
@@ -25,10 +26,13 @@ else:
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 log = logging.getLogger("svsi")
+VERSION = "1.1.0"
 PORT = int(os.environ.get("PORT", 8470))
 POLL = 30          # seconds between status refreshes
 OFFLINE_AFTER = 75
-HTML = open(os.path.join(os.path.dirname(__file__), "index.html"), "rb").read()
+HERE = os.path.dirname(__file__)
+HTML = open(os.path.join(HERE, "index.html"), "rb").read()
+EVA = open(os.path.join(HERE, "eva.css"), "rb").read()
 
 units, lock = {}, threading.RLock()
 scan = {"running": False, "msg": "", "at": 0}
@@ -36,6 +40,21 @@ scan = {"running": False, "msg": "", "at": 0}
 
 class Bad(Exception):
     """Message is shown to the user."""
+
+
+class NeedLogin(Bad):
+    """The unit's own web login is needed."""
+
+
+def about():
+    """Version and build details. The builds write build.json; running from source has none."""
+    try:
+        with open(os.path.join(HERE, "build.json")) as f:
+            build = json.load(f)
+    except (OSError, ValueError):
+        build = {}
+    return {"version": VERSION, "built": build.get("built"), "commit": str(build.get("commit") or "")[:7],
+            "system": f"{'Windows' if WINDOWS else 'Linux'}, Python {platform.python_version()}"}
 
 
 # ---------------------------------------------------------------- discovery
@@ -467,7 +486,7 @@ def graphics(mac, body):
     playlist = (u["status"] or {}).get("PLAYLIST", "1")
     playlist = int(playlist) if playlist.isdigit() and 1 <= int(playlist) <= 8 else 1
     try:
-        web = webui.Web(l2, u, str(body.get("user", "")), str(body.get("password", "")))
+        web = webui.open_web(l2, u, str(body.get("user") or ""), str(body.get("password") or ""))
         if op == "upload":
             file = web.upload(filename, data, body["size"], body.get("keep") is not False)
         if op == "default" or (op == "upload" and body.get("makeDefault") is True):
@@ -479,6 +498,8 @@ def graphics(mac, body):
         if op == "delete":
             web.delete([file])
         return web.listing(playlist)
+    except webui.LoginError as e:
+        raise NeedLogin(str(e))
     except webui.WebError as e:
         raise Bad(str(e))
 
@@ -693,6 +714,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/":
             self.reply(200, HTML, "text/html; charset=utf-8")
+        elif self.path == "/eva.css":
+            self.reply(200, EVA, "text/css; charset=utf-8")
+        elif self.path == "/api/about":
+            self.reply(200, about())
         elif self.path == "/api/units":
             self.reply(200, view())
         else:
@@ -732,7 +757,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(404, {"error": "Not found"})
             self.reply(200, result)
         except (Bad, json.JSONDecodeError) as e:
-            self.reply(400, {"error": str(e)})
+            self.reply(400, {"error": str(e), "login": isinstance(e, NeedLogin)})
         except Exception as e:
             log.exception("request")
             self.reply(500, {"error": f"Something went wrong: {e}"})

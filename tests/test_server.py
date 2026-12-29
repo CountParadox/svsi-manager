@@ -289,6 +289,11 @@ class Tests(unittest.TestCase):
         r = call(f"/api/units/{fakes[3].mac}/settings", {"aes67": {"on": False}})
         self.assertIn("AES67", r["error"])
 
+    def test_about_and_theme(self):
+        get = lambda p: urllib.request.urlopen(f"http://127.0.0.1:{PORT}{p}")
+        self.assertEqual(json.load(get("/api/about"))["version"], server.VERSION)
+        self.assertEqual(get("/eva.css").headers["Content-Type"], "text/css; charset=utf-8")
+
     def test_edids(self):
         for m, spec in edid.MODES.items():
             d = edid.build(m)
@@ -304,7 +309,13 @@ class Tests(unittest.TestCase):
         server.l2, webui.time = WebL2(httpd.server_port), types.SimpleNamespace(time=time.time, sleep=lambda s: None)
         try:
             g = lambda **b: call(f"/api/units/{MAC}/graphics", {"user": "admin", "password": "pw", **b})
-            self.assertIn("password", g(op="list", password="no")["error"])
+            no = g(op="list", user="", password="")  # this page doesn't use the factory login
+            self.assertEqual((no["login"], "factory" in no["error"]), (True, True))
+            self.assertTrue(g(op="list", password="no")["login"])
+            web.password = "password"
+            self.assertIn("images", g(op="list", user="", password=""))
+            self.assertIn("images", g(op="list", password="another unit's"))
+            web.password = "pw"
             self.assertEqual([(i["stock"], i["default"]) for i in g(op="list")["images"]], [(True, True)])
             png = base64.b64encode(b"\x89PNG\r\n\x1a\nxx").decode()
             up = dict(op="upload", name="../My logo.png", data=png, size="1280x720", makeDefault=True)
@@ -336,6 +347,7 @@ class WebL2(FakeL2):
 class GraphicsPage:
     """The parts of the unit's login and HostPlay pages that the app relies on."""
     def __init__(self):
+        self.password = "pw"
         self.images, self.lists = ["LP_Default_Hostplay_1280x720.raw"], {1: "LP_Default_Hostplay_1280x720.raw", 2: "LP_Default_Hostplay_1280x720.raw"}
 
     def html(self):
@@ -370,7 +382,7 @@ class GraphicsPage:
                     return self.out(302, Location="/localplay.php")
                 q = {k: v[0] for k, v in parse_qs(raw.decode()).items()}
                 if self.path == "/login.php":
-                    good = q["password"] == "pw"
+                    good = q["password"] == page.password
                     return self.out(302 if good else 200, Location="/index.php", **({"Set_Cookie": "ok=1"} if good else {}))
                 if "DeleteLPFile" in q:
                     page.images.remove(q["file0"])

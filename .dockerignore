@@ -5,3 +5,4 @@ dist
 build-windows.sh
 docs
 .github
+app/build.json
