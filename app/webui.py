@@ -4,6 +4,7 @@ import html
 import http.client
 import re
 import socket
+import ssl
 import time
 import uuid
 from urllib.parse import urlencode
@@ -68,8 +69,14 @@ def open_web(l2, unit, user="", password=""):
 
 class Web:
     def __init__(self, l2, unit, user, password):
-        self.l2, self.unit, self.cookies = l2, unit, {}
-        self.request("GET", "/login.php")
+        self.l2, self.unit, self.cookies, self.tls = l2, unit, {}, None
+        if self.request("GET", "/login.php")[1].startswith("https:"):  # this unit only allows HTTPS
+            # Units sign their own certificates, so there is nothing to check them against
+            self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            self.tls.check_hostname, self.tls.verify_mode = False, ssl.CERT_NONE
+            self.tls.minimum_version = ssl.TLSVersion.TLSv1
+            self.tls.set_ciphers("DEFAULT:@SECLEVEL=0")
+            self.request("GET", "/login.php")
         status, _, _ = self.request("POST", "/login.php", {"username": user, "password": password, "Login": "Login"})
         if status != 302 or 'id="loginform"' in self.page("/localplay.php"):
             raise LoginError("The unit didn't accept that username and password.")
@@ -86,9 +93,9 @@ class Web:
         try:
             with self.l2.ip_lock(addr), self.l2.socket(socket.SOCK_STREAM, addr, self.unit.get("netmask"), self.unit["mac"]) as s:
                 s.settimeout(timeout)
-                s.connect((addr, 80))
+                s.connect((addr, 443 if self.tls else 80))
                 c = http.client.HTTPConnection(addr)
-                c.sock = s
+                c.sock = self.tls.wrap_socket(s) if self.tls else s
                 c.request(method, path, raw, head)
                 r = c.getresponse()
                 for v in r.headers.get_all("Set-Cookie") or []:
@@ -100,8 +107,6 @@ class Web:
 
     def page(self, path):
         status, where, body = self.request("GET", path)
-        if where.startswith("https:"):
-            raise WebError("This unit's web page only allows HTTPS, which isn't supported here.")
         if status == 302 and "login" in where:
             return 'id="loginform"'
         if status != 200:

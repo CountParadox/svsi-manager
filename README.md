@@ -19,7 +19,7 @@ Encoders across the top, decoders down the side, both in alphabetical order. Cli
 - **AES67 audio:** address, port, 2 or 8 channels. Encoders that support it (N2412A) only. The unit's normal audio stream is off while it's on.
 - **Video input (EDID):** 720p60 to 4K60 presets, or the unit's own factory EDIDs.
 - **USB and KVM, serial port.**
-- **No-signal graphics:** upload an image, make it the default, delete others including the stock ones. This goes through the unit's web page, trying the factory login first and asking only if the unit uses a different one. That isn't saved. The login crosses the network unencrypted, as it does in a browser. Stock images can't be downloaded first, so deleting them may be permanent.
+- **No-signal graphics:** upload an image, make it the default, delete others including the stock ones. This goes through the unit's web page, trying the factory login first and asking only if the unit uses a different one. That isn't saved. The login crosses the network unencrypted, as it does in a browser, unless the unit is set to HTTPS only. Stock images can't be downloaded first, so deleting them may be permanent.
 
 ![Address and settings for one unit](docs/unit.png)
 
